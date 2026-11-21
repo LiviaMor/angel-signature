@@ -102,6 +102,16 @@ public final class MontadorPdf {
 
         try (PDPageContentStream cs =
                      new PDPageContentStream(doc, pagina, AppendMode.APPEND, true, true)) {
+            // Fundo branco com borda: mantem a assinatura legivel sobre fotos,
+            // cores ou texto do documento original.
+            cs.setNonStrokingColor(1f, 1f, 1f);
+            cs.addRect(x, y, largura, altura);
+            cs.fill();
+            cs.setStrokingColor(0.75f, 0.80f, 0.88f);
+            cs.setLineWidth(0.75f);
+            cs.addRect(x, y, largura, altura);
+            cs.stroke();
+            cs.setNonStrokingColor(0f, 0f, 0f);
             cs.drawImage(imagem, ix, iy, w, h);
             if (legenda > 0) {
                 String linha1 = "Assinado eletronicamente por " + seguro(a.signatario().nome());
