@@ -39,7 +39,7 @@ mvn exec:java -Dexec.mainClass=sica.web.GatewayWeb -Dexec.args="8080 localhost 5
 
 | Variável | Obrig. | Padrão | Sensível | Descrição |
 |---|---|---|---|---|
-| `ADMIN_KEY` | Sim* | — | **Sim** | Chave do emissor. Exigida (`X-Admin-Key`) em `/envelopes/*` e `/api/*`. Compara em tempo constante. |
+| `ADMIN_KEY` | Sim* | — | **Sim** | Chave do emissor. Exigida (`X-Admin-Key`) em `/envelopes/*` e `/api/*`, mas não em `/verify`. Compara em tempo constante. |
 | `BASE_URL` | Não | `http://localhost:8080` | Não | URL pública usada nos **links dos e-mails**. Sem barra final; deve começar com `http://` ou `https://`. |
 | `HTTPS_KEYSTORE_PATH` | Não | — | Não | Keystore PKCS#12 do TLS. **Sem ele o gateway sobe em HTTP simples** (só desenvolvimento). |
 | `HTTPS_KEYSTORE_PASSWORD` | Se houver keystore | — | **Sim** | Senha do keystore HTTPS. Keystore informado e inválido **impede a subida** (não cai para HTTP). |
@@ -62,7 +62,7 @@ pessoas, defina a chave.
 |---|---|---|---|---|
 | `SIGNING_CERT_PATH` | Não* | — | Não | `.p12`/`.pfx` do certificado do serviço (selo PAdES). |
 | `SIGNING_CERT_PASSWORD` | Se houver certificado | — | **Sim** | Senha do `.p12`. |
-| `TSA_URL` | Não | `https://freetsa.org/tsr` | Não | Servidor de carimbo de tempo RFC 3161. `none` desativa (**só desenvolvimento**: o selo fica sem prova de tempo). |
+| `TSA_URL` | Não | `https://freetsa.org/tsr` | Não | Servidor de carimbo de tempo RFC 3161. `none` desativa (**só desenvolvimento**: o selo fica sem prova de tempo e `/verify` não exige carimbo). |
 
 \* Sem `SIGNING_CERT_PATH` o sistema sobe, mas a **finalização fica desativada** (as assinaturas
 são aceitas e o PDF final não é gerado). Certificado informado e inválido **impede a subida**.
@@ -96,11 +96,13 @@ Trocar o certificado de teste por um A1 real é só configuração.
 | `EMAIL_PROVIDER=resend` sem `RESEND_API_KEY` | Falha na subida. |
 | `EMAIL_PROVIDER=console` | Nenhum e-mail é enviado; o link aparece no terminal. O painel mostra "convites enviados" porque o sistema processou o envio. |
 | Resend recusa o destinatário (403) | O envio fica registrado na auditoria como `email.failed`; o envelope não é desfeito. |
-| Sem `SIGNING_CERT_PATH` | Finalização desativada (aviso no log). |
+| Sem `SIGNING_CERT_PATH` | Finalização desativada (aviso no log); `/verify` ainda pode verificar PDFs finais já registrados. |
 | TSA fora do ar | A assinatura é preservada; o envelope fica em `SENT`; repetir com `POST /envelopes/{id}/finalize` (503 enquanto falhar). |
 | Sem `HTTPS_KEYSTORE_PATH` | HTTP sem criptografia, com aviso no log. |
 | `HTTPS_KEYSTORE_PATH` definido sem senha correta | Falha na subida. |
 | Número inválido (ex.: `MAX_PDF_BYTES=abc`) | Falha na subida. |
+| PDF final desconhecido ou adulterado em `/verify` | HTTP `200`, com `autentico: false` e motivo no JSON. |
+| PDF não válido ou acima do limite em `/verify` | HTTP `400` ou `413`, respectivamente. |
 
 ## 1.4 Perfis sugeridos
 
@@ -158,7 +160,7 @@ CSS e JavaScript puros servidos pelo próprio gateway. O núcleo TCP do SiCA (`s
 ```
 Navegador ──HTTPS──► GatewayWeb ──┬── PainelWeb            (arquivos estáticos do painel)
 (emissor/signatário)              ├── /api/*  ──socket TCP──► Servidor SiCA (server-files/)
-                                  └── sica.assinatura (módulo de assinatura)
+                                  └── sica.assinatura (/envelopes, /sign, /verify)
                                          │
    web  ──►  servico  ──►  repositorio ──► SQLite (data/)
                 │    ├────►  pdf        ──► PDFBox, BouncyCastle, storage/, TSA (RFC 3161)
@@ -166,6 +168,10 @@ Navegador ──HTTPS──► GatewayWeb ──┬── PainelWeb            (
                 │    └────►  seguranca  ──► tokens, SHA-256
                 └──── modelo (registros imutáveis)        config (variáveis de ambiente)
 ```
+
+A rota pública `/verify` permite enviar um PDF finalizado e consultar seu hash,
+seu registro no SQLite, a integridade do selo PAdES e o carimbo RFC 3161,
+quando presente.
 
 ## 2.2 Camadas e regras de dependência
 
@@ -190,6 +196,7 @@ Regras: a dependência vai **sempre de cima para baixo** (`web → servico → r
 
 **Injeção por construtor e raiz de composição.** Serviços recebem suas dependências
 (`EnvelopeServico(banco, storage, maxPdf)`); quem monta o grafo é `AssinaturaApi.criar(...)`.
+A fábrica também registra `VerificacaoApi`, usando `VerificacaoServico` e `VerificadorPdf`.
 Há variantes que aceitam um `EmailSender` e limites de taxa, usadas pelos testes.
 
 **Strategy atrás de interfaces.** `EmailSender` (`ConsoleEmailSender`, `ResendEmailSender`) e
@@ -243,10 +250,11 @@ condicional no banco, nunca por mutação em memória.
 - Cabeçalhos: CSP restritiva, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
   `Cache-Control: no-store`.
 
-**Frontend estático sobre API JSON.** As páginas não têm renderização no servidor: o
-JavaScript chama a API e monta o DOM com `textContent` (nunca `innerHTML`), o que, somado à
-CSP sem inline, elimina a principal via de XSS. A chave do emissor fica só em
-`sessionStorage`.
+**Frontend estático sobre API JSON.** As páginas do emissor (`painel/`),
+do signatário (`assinatura-web/`) e da verificação pública (`verificacao-web/`)
+não têm renderização no servidor: o JavaScript chama a API e monta o DOM com
+`textContent` (sem interpretar os dados recebidos como HTML). As páginas usam
+CSP restritiva, sem scripts inline. A chave do emissor fica só em `sessionStorage`.
 
 ## 2.4 Máquinas de estado
 
@@ -273,6 +281,21 @@ Os valores válidos também são impostos por `CHECK` no esquema SQLite.
    `final.pdf`, marca `COMPLETED`, publica no SiCA e envia os e-mails (depois do commit).
 6. A resposta traz `todosAssinaram`; erros viram `{"erro":...}` com o código da tabela acima.
 
+### Fluxo de verificação pública
+
+1. `GET /verify` serve a página HTML e os recursos estáticos da verificação.
+2. O navegador envia `POST /verify`, multipart com o PDF no campo `arquivo`.
+3. `VerificacaoServico` calcula o SHA-256 e consulta o envelope no SQLite; só
+   considera válido o hash final de um envelope `COMPLETED`.
+4. `VerificadorPdf` verifica o CMS/PAdES, a cobertura integral, o atributo
+   `signing-certificate-v2` e o carimbo RFC 3161, quando presente. Com a TSA
+   habilitada, o carimbo também é obrigatório.
+5. A API retorna JSON com `autentico`, `integro`, `registrado`, `sha256`, dados
+   do envelope, situação do carimbo e `motivo`. A rejeição de autenticidade usa
+   HTTP `200`; arquivos inválidos ou grandes demais retornam `400` ou `413`.
+
+A verificação não valida a cadeia de confiança dos certificados digitais.
+
 ## 2.6 Convenções de código
 
 - **Idioma:** nomes de classes, métodos e mensagens em português; comentários explicam o
@@ -282,6 +305,8 @@ Os valores válidos também são impostos por `CHECK` no esquema SQLite.
 - **Testes por camada** (JUnit): serviços com SQLite e diretório temporários; API com servidor
   HTTP em porta efêmera; PDFs, certificados e TSA **de teste** (`PdfsDeTeste`,
   `CertificadosDeTeste`, `TsaFalsa`, `EmailFalso`). Concorrência é testada com várias threads.
+  O último build de backend informado passou com 154 testes, incluindo 18 da verificação
+  (`VerificacaoServicoTest` e `VerificacaoApiTest`).
 - **Sem segredos em testes ou logs**; teste específico garante que o token em claro não vai
   para banco nem auditoria.
 
@@ -309,4 +334,6 @@ acrescente o rótulo no painel (`painel.js`, tabelas `STATUS_*` e `EVENTOS`).
 - **Identificação do signatário** pelo acesso ao e-mail (sem OTP).
 - **Certificado de teste:** o selo aparece como "não confiável" em leitores de PDF.
 - **Expiração e cancelamento de envelopes** (`EXPIRED`/`CANCELED`) ainda não implementados.
-- **Sem verificação pública** (`/verify`): o `VerificadorPdf` existe, falta expor a rota.
+- **Verificação pública sem validação de confiança:** `/verify` confere hash final,
+  selo PAdES e carimbo, mas não valida a cadeia de certificados nem a identidade
+  pessoal dos signatários.

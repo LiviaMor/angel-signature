@@ -18,6 +18,7 @@
 
 - [Visão geral](#visão-geral)
 - [Painel web](#painel-web)
+- [Verificação pública](#verificação-pública)
 - [O que torna a assinatura válida](#o-que-torna-a-assinatura-válida)
 - [Arquitetura](#arquitetura)
 - [Fluxo da assinatura](#fluxo-da-assinatura)
@@ -50,6 +51,8 @@ ou mais pessoas assinarem pelo navegador, sem instalar nada e sem criar conta:
    **carimbo de tempo** (RFC 3161).
 4. O PDF final é enviado por e-mail a todos e publicado no servidor de arquivos
    do SiCA, onde pode ser listado e baixado.
+5. O PDF final pode ser conferido na página pública `/verify`, que verifica
+   o registro do arquivo, seu hash SHA-256 e a integridade do selo digital.
 
 Tudo usa ferramentas **gratuitas**. O certificado digital usado é **de teste
 (autoassinado)**; trocar por um certificado **A1 ICP-Brasil** real é apenas
@@ -69,14 +72,37 @@ Ao abrir `https://localhost:8080`, o emissor informa a **chave de administrador*
 | **Auditoria** | Indicadores (enviados, aguardando, concluídos, recusados), **quem assinou** em cada documento e a trilha de eventos (data, signatário, IP, navegador, hash) |
 
 A tela de entrada mostra a logo e o slogan *"Sua assinatura, protegida."*. O rodapé
-traz o link para os [Termos de Privacidade e Uso](#termos-de-privacidade-e-uso)
-(`/termos`). Os signatários não usam o painel: eles abrem o link recebido por e-mail
+traz links para os [Termos de Privacidade e Uso](#termos-de-privacidade-e-uso)
+(`/termos`) e para a [verificação pública](#verificação-pública) (`/verify`). Os
+signatários não usam o painel: eles abrem o link recebido por e-mail
 (`/assinar/{token}`).
 
 O frontend é HTML, CSS e JavaScript puros, com visual no estilo shadcn/ui (tema claro,
-azul da logo). Os arquivos ficam em `src/main/resources/painel/` (emissor) e
-`src/main/resources/assinatura-web/` (signatário). Todo texto vindo do servidor entra
+azul da logo). Os arquivos ficam em `src/main/resources/painel/` (emissor),
+`src/main/resources/assinatura-web/` (signatário) e
+`src/main/resources/verificacao-web/` (verificação). Os dados das APIs são inseridos
 na página por `textContent`, e a política CSP bloqueia scripts e estilos inline.
+
+---
+
+## Verificação pública
+
+A página `/verify` permite conferir um PDF finalizado pelo Angel Signature **sem
+informar a chave do emissor**. Basta selecionar o PDF e clicar em **Verificar
+documento**. O resultado mostra autenticidade, integridade, registro, título e
+identificador do envelope, hash SHA-256 e dados do carimbo de tempo, quando presente.
+
+O servidor calcula o hash do arquivo enviado e o compara com o `sha256Final`
+registrado no SQLite. Para aprovar, o envelope deve estar em `COMPLETED` e o
+selo CMS/PAdES precisa ser válido, cobrir o documento inteiro e conter o
+atributo `signing-certificate-v2`. O carimbo RFC 3161, quando presente, também
+é verificado; com a TSA habilitada, é obrigatório.
+
+Um PDF modificado não corresponde ao hash final registrado. O PDF original,
+antes da finalização, também não é aprovado como PDF final assinado.
+
+**Limitação:** a verificação não avalia a cadeia de confiança dos certificados
+digitais nem comprova a identidade pessoal dos signatários.
 
 ---
 
@@ -101,15 +127,17 @@ evidências** registrado pelo serviço:
 ```
  Navegador (signatário)          Emissor (painel web / curl)
    /assinar/{token}                 X-Admin-Key
-        │  HTTP                          │  HTTP
+   /verify (público)
+        │  HTTP(S)                       │  HTTP(S)
         ▼                                ▼
  ┌──────────────────────────────────────────────────────┐
- │                GatewayWeb (HTTP, Java)               │
+ │              GatewayWeb (HTTP(S), Java)              │
  │   /sign/...  (signatário)     /envelopes/... (emissor)│
+ │   /verify    (verificação pública)                   │
  │                                                      │
  │   sica.assinatura                                    │
  │   ├── servico     regras: envelope, assinatura,      │
- │   │               finalização                        │
+ │   │               finalização e verificação          │
  │   ├── pdf         PDFBox (imagens, manifesto)        │
  │   │               BouncyCastle (selo PAdES, RFC 3161)│
  │   ├── repositorio SQLite (dados + auditoria)         │
@@ -128,7 +156,8 @@ evidências** registrado pelo serviço:
 O núcleo TCP do SiCA continua intacto. O módulo de assinatura é ativado no
 `GatewayWeb` somente quando a variável `ADMIN_KEY` está definida.
 O `GatewayWeb` também serve o painel (`PainelWeb`) e protege as rotas do SiCA
-(`/api/*`) com a mesma chave.
+(`/api/*`) com a mesma chave. A rota `/verify` é pública e não exige
+`X-Admin-Key`, desde que o módulo de assinatura esteja ativado.
 
 ---
 
@@ -180,7 +209,7 @@ Estados do signatário: `PENDING → VIEWED → SIGNED` (ou `DECLINED`).
 | E-mail | Console (desenvolvimento) ou [Resend](https://resend.com) (API HTTP) |
 | Certificado de teste | OpenSSL (`scripts/gerar-certificado-teste.sh`) |
 | Testes | JUnit 6 |
-| Frontend (painel do emissor e página do signatário) | HTML + CSS + JavaScript puro, sem frameworks, visual no estilo shadcn/ui |
+| Frontend (painel, signatário e verificação pública) | HTML + CSS + JavaScript puro, sem frameworks, visual no estilo shadcn/ui |
 
 ---
 
@@ -287,6 +316,22 @@ curl --cacert certs/ac-teste.crt -H "X-Admin-Key: $ADMIN_KEY" -o final.pdf \
      https://localhost:8080/envelopes/<ID>/download
 ```
 
+### 5. Verificar o documento final
+
+Abra `https://localhost:8080/verify`, escolha o `final.pdf` e clique em
+**Verificar documento**. Também é possível consultar a API pública:
+
+```bash
+curl --cacert certs/ac-teste.crt -F "arquivo=@final.pdf" \
+     https://localhost:8080/verify
+```
+
+A resposta contém `autentico`, `integro`, `registrado`, `sha256`,
+`envelopeId`, `titulo`, `carimboPresente`, `carimboValido`, `dataCarimbo` e
+`motivo`. A API responde HTTP `200` tanto para um PDF aprovado quanto para
+um PDF rejeitado; o resultado está no campo `autentico`. Arquivos inválidos
+retornam `400`; arquivos acima do limite retornam `413`.
+
 > **Leitores de PDF:** com o certificado de teste, o Adobe Reader mostra o selo
 > como "não confiável" até que `certs/ac-teste.crt` seja importado como
 > certificado confiável. Isso é esperado em demonstrações.
@@ -351,6 +396,7 @@ curl --cacert certs/ac-teste.crt -H "X-Admin-Key: $ADMIN_KEY" -o final.pdf \
 |---|---|---|
 | GET | `/` | Painel do emissor (pede a chave na entrada) |
 | GET | `/termos` | Termos de Privacidade e Uso |
+| GET | `/verify` | Página pública de verificação de documentos |
 
 ### Signatário (o token do link é a credencial)
 
@@ -363,6 +409,33 @@ curl --cacert certs/ac-teste.crt -H "X-Admin-Key: $ADMIN_KEY" -o final.pdf \
 | POST | `/sign/{token}` | Assina (multipart: `nome`, `sha256`, `aceite=true`, `assinatura` PNG) |
 | POST | `/sign/{token}/decline` | Recusa com `motivo` |
 | GET | `/sign/{token}/final` | PDF final, após a conclusão |
+
+### Verificação pública (sem `X-Admin-Key`)
+
+| Método | Rota | Descrição |
+|---|---|---|
+| POST | `/verify` | Verifica o PDF final enviado por multipart (`arquivo`) |
+
+Exemplo de resposta para um PDF final aprovado (valores ilustrativos):
+
+```json
+{
+  "autentico": true,
+  "integro": true,
+  "registrado": true,
+  "carimboPresente": true,
+  "carimboValido": true,
+  "sha256": "<SHA-256>",
+  "envelopeId": "<UUID>",
+  "titulo": "Contrato",
+  "dataCarimbo": "<data ISO 8601>",
+  "motivo": null
+}
+```
+
+Falhas de autenticidade também retornam HTTP `200`, com `autentico: false`
+e o campo `motivo` preenchido. A validação não inclui a cadeia de confiança
+dos certificados.
 
 Erros seguem o formato `{"erro": "mensagem"}`, com códigos HTTP 400, 401, 404,
 405, 409, 410 (link expirado), 413, 429 (limite de requisições) e 503
@@ -394,6 +467,9 @@ Erros seguem o formato `{"erro": "mensagem"}`, com códigos HTTP 400, 401, 404,
   administrador (sem ela respondem 401). O painel mantém a chave só na sessão do navegador.
 - **Painel** com CSP restritiva (`script-src`/`style-src` apenas `self`), `X-Frame-Options: DENY`
   e `no-store`.
+- **Verificação pública:** o envio de PDF em `/verify` tem limite de tamanho,
+  validação do tipo de arquivo, CSP restritiva e `Cache-Control: no-store`.
+  Não comprova a cadeia de confiança dos certificados nem a identidade pessoal.
 - **Limite conhecido:** o protocolo TCP do SiCA (porta 5050) não tem autenticação nem TLS.
   Mantenha-o em rede interna e **não o exponha à internet**.
 - Comparação da chave de administrador em tempo constante.
@@ -406,7 +482,8 @@ Erros seguem o formato `{"erro": "mensagem"}`, com códigos HTTP 400, 401, 404,
 mvn clean package
 ```
 
-São **136 testes** JUnit, incluindo:
+O último build de backend informado executou **154 testes** JUnit, sem falhas,
+erros ou testes ignorados, incluindo:
 
 - servidor HTTPS: TLS válido, recusa de HTTP simples, de TLS antigo e de
   certificado não confiável;
@@ -415,7 +492,12 @@ São **136 testes** JUnit, incluindo:
 - adulteração de 1 byte e conteúdo acrescentado depois do selo (detectados);
 - TSA fora do ar (a assinatura não se perde e a finalização pode ser repetida);
 - fluxo HTTP completo com certificado `.p12` e uma TSA RFC 3161 local;
-- listagem de envelopes e proteção das rotas pela chave de administrador.
+- listagem de envelopes e proteção das rotas pela chave de administrador;
+- verificação de PDF final válido, original não selado, PDF adulterado,
+  carimbo obrigatório ou opcional e respostas da API HTTP pública.
+
+A Etapa 5 acrescentou **18 testes**: 12 em `VerificacaoServicoTest` e 6 em
+`VerificacaoApiTest`. A interface web ainda requer validação no navegador.
 
 O PDF final também foi validado com uma ferramenta externa (`pdfsig`, do
 poppler): *"Signature is Valid"* e *"Total document signed"*.
@@ -439,17 +521,18 @@ angel-signature/
 │   │   ├── config/      Configuracao (variáveis de ambiente)
 │   │   ├── modelo/      Envelope, Signatario, EventoAuditoria...
 │   │   ├── repositorio/ SQLite (JDBC)
-│   │   ├── servico/     envelopes, signatários, assinatura, finalização
+│   │   ├── servico/     envelopes, signatários, assinatura, finalização, verificação
 │   │   ├── pdf/         montagem, selo PAdES, carimbo de tempo, verificação
 │   │   ├── email/       console e Resend
 │   │   ├── seguranca/   hashes e tokens
-│   │   └── web/         rotas HTTP do emissor e do signatário
+│   │   └── web/         rotas HTTP do emissor, signatário e verificação
 │   ├── server/          servidor TCP do SiCA
 │   ├── client/          cliente CLI do SiCA
 │   ├── common/          protocolo TCP
 │   └── web/             GatewayWeb (HTTP), PainelWeb (painel), ServidorHttp (TLS)
 ├── src/main/resources/painel/           # painel do emissor, logo e /termos (HTML/CSS/JS)
 ├── src/main/resources/assinatura-web/   # página do signatário (HTML/CSS/JS)
+├── src/main/resources/verificacao-web/  # página pública /verify (HTML/CSS/JS)
 └── src/test/java/                       # testes JUnit
 ```
 
@@ -468,9 +551,9 @@ angel-signature/
 | Painel web do emissor (compartilhamento, assinaturas e auditoria) | ✅ Concluído |
 | Termos de Privacidade e Uso (`/termos`) | ✅ Publicado — falta revisão jurídica e definir o contato do encarregado |
 | Rotas do SiCA protegidas por chave | ✅ Concluída |
-| 5. Verificação pública (`POST /verify`) e página de consulta | ⏳ Pendente — o verificador já existe; falta expor a rota e a página |
+| 5. Verificação pública (`GET`/`POST /verify`) e página de consulta | ✅ Implementada — 18 testes novos |
 | TLS no TCP do SiCA (opcional) | ⏳ Pendente |
-| 6. Expiração, cancelamento e acabamento | ⏳ Pendente |
+| 6. Expiração e cancelamento de envelopes | ⏳ Pendente |
 
 Ideias para o futuro: código OTP além do link, ordem de assinatura, marcação visual dos
 campos de assinatura no PDF, webhooks, exclusão/retenção de dados, OCR para PDFs
@@ -491,6 +574,9 @@ Detalhes em [`docs/PLANO-ASSINATURA.md`](docs/PLANO-ASSINATURA.md).
   digitado é registrado.
 - O certificado incluído é **de teste**. Em produção, use um certificado A1 da
   empresa e HTTPS.
+- A página pública `/verify` comprova o registro e a integridade criptográfica
+  do PDF final, mas não a confiança na cadeia de certificados nem a identidade
+  pessoal dos signatários.
 
 ---
 

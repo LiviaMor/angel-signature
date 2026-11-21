@@ -20,7 +20,7 @@
 | Assinatura única | Cada link assina **uma única vez** (garantido de forma atômica no banco) |
 | E-mail | Resend, atrás de uma interface `EmailSender` (com modo "console" para testes) |
 | Banco | SQLite (arquivo local) |
-| Frontend | Página HTML simples servida pelo `GatewayWeb`, acessada por deep link |
+| Frontend | HTML/CSS/JS puro: painel do emissor, página de assinatura por deep link e página pública `/verify` |
 | Servidor HTTP | `com.sun.net.httpserver` (já usado pelo `GatewayWeb`) |
 | Núcleo TCP do SiCA | Permanece intacto |
 
@@ -90,7 +90,7 @@ sica/
 | Apache PDFBox 3.x | Manipular PDF, inserir imagem, página de auditoria |
 | BouncyCastle (`bcprov`, `bcpkix`) | Assinatura CMS, carimbo de tempo, validação |
 | `sqlite-jdbc` | Banco local |
-| JUnit 5 | Testes |
+| JUnit 6 | Testes |
 
 Antes de adicionar, confirmar a versão estável atual de cada uma no Maven
 Central e fixá-la (sem intervalos). Evitar iText/OpenPDF (licenças AGPL/LGPL).
@@ -126,7 +126,8 @@ Status do signatário: `PENDING → VIEWED → SIGNED` (ou `DECLINED`).
 | GET | `/sign/{token}` | Dados do envelope e PDF (registra visualização) |
 | POST | `/sign/{token}` | Envia assinatura (PNG, nome, hash visto) |
 | POST | `/sign/{token}/decline` | Recusa com motivo |
-| POST | `/verify` | Verifica autenticidade de um PDF |
+| GET | `/verify` | Página pública de verificação |
+| POST | `/verify` | Verifica o PDF final (multipart, campo `arquivo`) |
 
 Rotas do emissor protegidas por uma **chave de administrador** em variável de
 ambiente (`ADMIN_KEY`, cabeçalho `X-Admin-Key`).
@@ -160,7 +161,7 @@ ambiente (`ADMIN_KEY`, cabeçalho `X-Admin-Key`).
 Cada etapa termina com **build verde** (`mvn clean package`) e testes passando.
 
 ### Etapa 0 — Fundação
-- [x] Adicionar dependências ao `pom.xml` (versões exatas) e JUnit 5 + Surefire.
+- [x] Adicionar dependências ao `pom.xml` (versões exatas) e JUnit 6 + Surefire.
       (PDFBox 3.0.8, BouncyCastle 1.87, sqlite-jdbc 3.54.1.0, JUnit 6.1.3, Surefire 3.6.1)
 - [x] Classe `Configuracao` lendo variáveis de ambiente (com padrões).
 - [x] Inicialização do SQLite e criação do esquema (seção 5) + trigger de auditoria (`Banco`).
@@ -253,8 +254,8 @@ Cada etapa termina com **build verde** (`mvn clean package`) e testes passando.
 >   `TSA_URL=none` sela sem carimbo (só desenvolvimento).
 > - O PDF final é enviado por e-mail (anexo) a todos e publicado em `SICA_SERVER_FILES_DIR`
 >   (padrão `server-files/`), aparecendo no `LIST`/`DOWNLOAD` do SiCA.
-> - `VerificadorPdf` (criptografia, cobertura do `/ByteRange`, carimbo) já existe e será
->   exposto pelo `/verify` na Etapa 5.
+> - `VerificadorPdf` (criptografia, cobertura do `/ByteRange`, carimbo) é
+>   utilizado pelo `/verify`, implementado na Etapa 5.
 > - Com certificado autoassinado, leitores como o Adobe mostram o selo como "não confiável"
 >   até importar `certs/ac-teste.crt` como confiável.
 
@@ -269,15 +270,33 @@ Cada etapa termina com **build verde** (`mvn clean package`) e testes passando.
 > Motivação: requisito C do Projeto Integrador (proteção da comunicação cliente-servidor
 > com biblioteca de segurança existente). Também habilita `crypto.subtle` fora de `localhost`.
 
-### Etapa 5 — Verificação
-- [ ] `POST /verify`: calcula hash, procura no banco, valida o selo e o carimbo.
-- [ ] Resposta: autêntico/íntegro ou o motivo da falha.
-- **Pronto quando:** teste altera 1 byte do PDF final e a verificação falha; o original passa.
+### Etapa 5 — Verificação ✔
+- [x] `POST /verify`: calcula SHA-256, procura o PDF final registrado no SQLite,
+      valida o selo CMS/PAdES e o carimbo de tempo RFC 3161, quando presente.
+- [x] Retorna autenticidade, integridade, registro, hash, dados do envelope,
+      situação do carimbo e motivo de eventual falha.
+- [x] `GET /verify`: página pública de upload e apresentação do resultado,
+      acessível também pelos links nos rodapés do sistema.
+- **Pronto quando:** teste altera 1 byte do PDF final e a verificação falha;
+  o PDF final íntegro passa. ✔ (154 testes no último build informado,
+  incluindo 12 de `VerificacaoServicoTest` e 6 de `VerificacaoApiTest`)
+
+> Notas da Etapa 5:
+> - A consulta é pública, sem `X-Admin-Key`, mas o módulo só é registrado
+>   quando `ADMIN_KEY` está configurada no gateway.
+> - A verificação exige correspondência com `sha256Final` de um envelope
+>   `COMPLETED`, assinatura válida, cobertura integral e `signing-certificate-v2`.
+> - O carimbo, quando presente, precisa ser válido; sua presença é exigida
+>   com a TSA ativa. `TSA_URL=none` permite selo sem carimbo em desenvolvimento.
+> - O resultado de autenticidade é retornado com HTTP `200`, mesmo quando
+>   `autentico=false`. Arquivo inválido retorna `400`; acima do limite, `413`.
+> - Não há validação da cadeia de confiança dos certificados nem comprovação
+>   da identidade pessoal do signatário.
 
 ### Etapa 6 — Acabamento
 - [ ] Expiração de envelopes e `POST /envelopes/{id}/cancel`.
-- [ ] Documentar no `README.md` (uso, configuração, limitações jurídicas).
-- [ ] Atualizar o diagrama de arquitetura.
+- [x] Documentar no `README.md` (uso, configuração, limitações jurídicas).
+- [x] Atualizar o diagrama de arquitetura.
 
 ---
 
@@ -297,8 +316,8 @@ Cada etapa termina com **build verde** (`mvn clean package`) e testes passando.
 | Risco | Mitigação |
 |---|---|
 | Resend gratuito pode exigir domínio verificado | Confirmar na documentação oficial; usar `ConsoleEmailSender` em desenvolvimento |
-| FreeTSA sem garantia de disponibilidade | URL configurável; definir se a falha bloqueia ou reenfileira a finalização |
-| Validação do selo no `/verify` é manual com BouncyCastle | Reservar tempo na Etapa 5; cobrir com testes de adulteração |
+| FreeTSA sem garantia de disponibilidade | URL configurável; falha mantém o envelope em `SENT` e permite repetir a finalização |
+| `/verify` não valida a cadeia de confiança dos certificados | Documentar a limitação: resultado criptográfico não comprova confiança na AC nem identidade pessoal |
 | Certificado de teste aparece como "não confiável" | Importar a AC de teste no leitor em demonstrações; documentar |
 | Link encaminhado por terceiros | Nome digitado + auditoria + expiração; documentar a limitação |
 | Limites dos planos gratuitos mudam | Confirmar na documentação oficial antes de depender |
@@ -307,10 +326,10 @@ Cada etapa termina com **build verde** (`mvn clean package`) e testes passando.
 
 ## 11. Definição de pronto (MVP)
 
-- [ ] Emissor cria envelope, adiciona signatários e envia o link.
-- [ ] Signatário abre o deep link, vê o PDF e assina **uma única vez**.
-- [ ] Hash, data/hora, IP e nome ficam na auditoria (imutável).
-- [ ] PDF final com página de auditoria, selo PAdES e carimbo de tempo.
-- [ ] `final.pdf` aparece no `LIST` e é baixável via `DOWNLOAD` do SiCA.
-- [ ] `/verify` aprova o original e reprova o adulterado.
-- [ ] `mvn clean package` verde, testes passando, README atualizado.
+- [x] Emissor cria envelope, adiciona signatários e envia o link.
+- [x] Signatário abre o deep link, vê o PDF e assina **uma única vez**.
+- [x] Hash, data/hora, IP e nome ficam na auditoria (imutável).
+- [x] PDF final com página de auditoria, selo PAdES e carimbo de tempo.
+- [x] `final.pdf` aparece no `LIST` e é baixável via `DOWNLOAD` do SiCA.
+- [x] `/verify` aprova o PDF final íntegro e reprova o adulterado.
+- [x] Build de backend verde (último informado: 154 testes); README atualizado.
