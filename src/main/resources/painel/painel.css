@@ -281,6 +281,23 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .
 }
 .documento .voltar { display: inline-block; margin-bottom: 1rem; text-decoration: none; font-weight: 500; }
 
+.rodape-links {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.rodape-links a {
+  color: var(--primary);
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.rodape-links a:hover {
+  text-decoration: underline;
+}
+
 @media (max-width: 720px) {
   .topo-conteudo { flex-wrap: wrap; height: auto; padding: .6rem 1rem; gap: .5rem; }
   .abas { margin-left: 0; order: 3; width: 100%; overflow-x: auto; }
@@ -292,4 +309,5 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .
   .rodape { grid-template-columns: 1fr; justify-items: center; text-align: center; gap: .4rem; }
   .rodape-termos { justify-self: center; }
   .rodape-vazio { display: none; }
+  .rodape-links { justify-content: center; }
 }

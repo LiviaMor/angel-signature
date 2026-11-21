@@ -111,11 +111,12 @@ public final class VerificacaoApi {
             HttpExchange ex,
             String caminho,
             String contentType) throws IOException {
+
         ex.getResponseHeaders().set("Content-Security-Policy",
-                "default-src 'none'; script-src 'self'; "
-                        + "style-src 'self'; connect-src 'self'; "
-                        + "form-action 'self'; base-uri 'none'; "
-                        + "frame-ancestors 'none'");
+            "default-src 'none'; script-src 'self'; "
+            + "style-src 'self'; img-src 'self'; "
+            + "connect-src 'self'; form-action 'self'; "
+            + "base-uri 'none'; frame-ancestors 'none'");
 
         try (InputStream in =
                      VerificacaoApi.class.getResourceAsStream(caminho)) {

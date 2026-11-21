@@ -122,8 +122,27 @@ summary { cursor: pointer; color: var(--cor-perigo); }
 .rodape-termos { justify-self: start; color: var(--cor-primaria); text-decoration: none; font-weight: 500; }
 .rodape-termos:hover { text-decoration: underline; }
 .rodape-centro { text-align: center; }
+
+.rodape-links {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.rodape-links a {
+  color: var(--cor-primaria);
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.rodape-links a:hover {
+  text-decoration: underline;
+}
+
 @media (max-width: 640px) {
   .rodape { grid-template-columns: 1fr; justify-items: center; text-align: center; gap: .4rem; }
   .rodape-termos { justify-self: center; }
   .rodape-vazio { display: none; }
+  .rodape-links { justify-content: center; }
 }

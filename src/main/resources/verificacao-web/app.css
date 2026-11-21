@@ -1,0 +1,95 @@
+.verificacao {
+  max-width: 780px;
+  padding-top: 3rem;
+}
+
+.verificacao-abertura {
+  margin-bottom: 1.5rem;
+}
+
+.verificacao-abertura .sub {
+  margin-top: .5rem;
+}
+
+.verificacao .cartao-topo .sub {
+  margin: .5rem 0 0;
+}
+
+.verificacao .campo[type="file"] {
+  min-height: 44px;
+  padding: .65rem;
+}
+
+.verificacao-estado {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  flex-wrap: wrap;
+}
+
+.verificacao-estado .titulo {
+  font-size: 1.15rem;
+}
+
+.verificacao .dados {
+  margin: 0;
+  gap: .65rem 1.5rem;
+}
+
+.verificacao .dados dt {
+  font-weight: 500;
+}
+
+.verificacao .dados dd {
+  min-width: 0;
+}
+
+.verificacao .dados code {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.verificacao-nota {
+  margin: 1.5rem 0 0;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+  font-size: .8rem;
+  color: var(--muted-foreground);
+  line-height: 1.6;
+}
+
+.rodape-links {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.rodape-links a {
+  color: var(--primary);
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.rodape-links a:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 640px) {
+  .verificacao {
+    padding-top: 1.5rem;
+  }
+
+  .verificacao .dados {
+    grid-template-columns: 1fr;
+    gap: .2rem;
+  }
+
+  .verificacao .dados dd {
+    margin-bottom: .8rem;
+  }
+
+  .rodape-links {
+    justify-content: center;
+  }
+}
