@@ -33,6 +33,7 @@ import sica.assinatura.servico.FinalizacaoServico;
 import sica.assinatura.servico.NaoEncontradoException;
 import sica.assinatura.servico.SignatarioServico;
 import sica.assinatura.servico.ValidacaoException;
+import sica.assinatura.servico.VerificacaoServico;
 import sica.assinatura.util.Json;
 
 /**
@@ -75,14 +76,16 @@ public final class AssinaturaApi {
     private final SignatarioServico signatarios;
     private final FinalizacaoServico finalizacao;
     private final SignatarioApi signatarioApi;
+    private final VerificacaoApi verificacaoApi;
 
     AssinaturaApi(Configuracao config, EnvelopeServico envelopes, SignatarioServico signatarios,
-                  FinalizacaoServico finalizacao, SignatarioApi signatarioApi) {
+            FinalizacaoServico finalizacao, SignatarioApi signatarioApi, VerificacaoApi verificacaoApi) {
         this.config = config;
         this.envelopes = envelopes;
         this.signatarios = signatarios;
         this.finalizacao = finalizacao;
         this.signatarioApi = signatarioApi;
+        this.verificacaoApi = verificacaoApi;
     }
 
     /**
@@ -120,7 +123,10 @@ public final class AssinaturaApi {
                 new AssinaturaServico(banco, config.diretorioStorage()), finalizacao,
                 new LimitadorTaxa(limiteGeral, 60_000),
                 new LimitadorTaxa(limiteEscrita, 60_000));
-        return new AssinaturaApi(config, envelopes, signatarios, finalizacao, signatarioApi);
+        VerificacaoApi verificacaoApi = new VerificacaoApi(
+            new VerificacaoServico(banco, config.carimboAtivo()),
+            config.maxPdfBytes());
+        return new AssinaturaApi(config, envelopes, signatarios, finalizacao, signatarioApi, verificacaoApi);
     }
 
     /**
@@ -153,6 +159,7 @@ public final class AssinaturaApi {
     public void registrar(HttpServer server) {
         server.createContext("/envelopes", this::tratarEnvelopes);
         signatarioApi.registrar(server);
+        verificacaoApi.registrar(server);
     }
 
     private void tratarEnvelopes(HttpExchange ex) throws IOException {

@@ -15,6 +15,9 @@ storage/
 
 # Build.
 target/
+.settings/
+.classpath
+.project
 
 # macOS.
 .DS_Store
