@@ -151,7 +151,13 @@ public final class AssinaturaServico {
      */
     public byte[] renderizarPagina(String token, int pagina) throws SQLException, IOException {
         Acesso a = localizar(token);
-        try (PDDocument doc = Loader.loadPDF(arquivoOriginal(a.envelope()).toFile())) {
+        // Concluido o envelope, a pre-visualizacao mostra o PDF final (com as
+        // assinaturas). As paginas do original mantem a mesma numeracao nele;
+        // as de auditoria vem depois.
+        Path arquivo = a.envelope().status() == StatusEnvelope.COMPLETED
+                ? documentoFinal(token)
+                : arquivoOriginal(a.envelope());
+        try (PDDocument doc = Loader.loadPDF(arquivo.toFile())) {
             if (pagina < 1 || pagina > doc.getNumberOfPages()) {
                 throw new NaoEncontradoException("Pagina inexistente.");
             }

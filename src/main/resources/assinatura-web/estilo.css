@@ -72,6 +72,8 @@ code { font-size: .85rem; }
   padding: 2px 4px;
 }
 
+.campo-assinado { border-style: solid; border-color: var(--cor-ok); color: var(--cor-ok); background: rgba(26, 127, 55, .08); font-weight: 600; }
+
 form { background: #fff; border: 1px solid var(--cor-borda); padding: 1rem; margin: 1rem 0; }
 label { display: block; font-weight: 600; margin-top: .75rem; }
 input[type="text"], textarea {

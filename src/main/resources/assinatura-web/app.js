@@ -10,6 +10,8 @@
 
   let hashDocumento = null;   // hash conferido (ou informado pelo servidor)
   let hashConfere = false;
+  let marcaCampo = null;      // marcador "Sua assinatura" sobre a pagina
+  const imagensPaginas = [];  // <img> de cada pagina da pre-visualizacao
 
   // ---------- utilitarios ----------
 
@@ -76,6 +78,12 @@
     if (dados.envelope.status === 'COMPLETED') {
       mostrarFinal();
     }
+    // Ao abrir ja concluido, as paginas vieram do PDF final: so tira o marcador.
+    if (dados.envelope.status === 'COMPLETED') {
+      if (marcaCampo) { marcaCampo.remove(); marcaCampo = null; }
+    } else {
+      refletirEstado(dados.envelope.status, dados.signatario.status);
+    }
   }
 
   function mostrarFinal() {
@@ -110,8 +118,10 @@
       img.width = Math.round(p.largura);
       img.height = Math.round(p.altura);
       div.appendChild(img);
+      imagensPaginas.push(img);
       if (campo && campo.pagina === numero) {
         const marca = document.createElement('div');
+        marcaCampo = marca;
         marca.className = 'campo';
         marca.textContent = 'Sua assinatura';
         marca.style.left = (campo.x / p.largura * 100) + '%';
@@ -122,6 +132,22 @@
       }
       area.appendChild(div);
     });
+  }
+
+  // Reflete o estado da assinatura na pre-visualizacao:
+  // - concluido: o servidor passa a renderizar o PDF final (com as assinaturas),
+  //   entao recarrega as paginas e remove o marcador;
+  // - assinado, aguardando outros: marca o campo como assinado.
+  function refletirEstado(statusEnvelope, statusSignatario) {
+    if (statusEnvelope === 'COMPLETED') {
+      if (marcaCampo) { marcaCampo.remove(); marcaCampo = null; }
+      imagensPaginas.forEach((img, i) => {
+        img.src = api + '/paginas/' + (i + 1) + '?v=final';
+      });
+    } else if (statusSignatario === 'SIGNED' && marcaCampo) {
+      marcaCampo.textContent = 'Assinado ✓';
+      marcaCampo.classList.add('campo-assinado');
+    }
   }
 
   // Baixa o PDF e calcula o SHA-256 localmente: prova que o que foi exibido
@@ -303,6 +329,7 @@
       const res = await r.json();
       status.textContent = '';
       bloquear('Documento assinado com sucesso. Obrigado!', res.signatario);
+      refletirEstado(res.finalizado ? 'COMPLETED' : 'SENT', 'SIGNED');
       if (res.finalizado) {
         mostrarFinal();
       }
