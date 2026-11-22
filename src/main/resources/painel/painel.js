@@ -293,6 +293,23 @@ $('#form-envelope').addEventListener('submit', async (e) => {
       return;
     }
   }
+  // Valida antes de criar o envelope, para nao deixar rascunho pela metade (UI-04).
+  const emails = new Set();
+  for (const b of blocos) {
+    const email = valorDe(b, 'email').toLowerCase();
+    if (emails.has(email)) {
+      mensagem(status, 'O e-mail ' + valorDe(b, 'email') + ' aparece em mais de um signatário. Use um e-mail diferente para cada um.', 'erro');
+      return;
+    }
+    emails.add(email);
+    const num = (campo) => { const v = valorDe(b, campo); return v === '' ? NaN : Number(v); };
+    const pagina = num('pagina');
+    if (!Number.isInteger(pagina) || pagina < 1 || !(num('x') >= 0) || !(num('y') >= 0)
+        || !(num('largura') > 0) || !(num('altura') > 0)) {
+      mensagem(status, 'Posição da assinatura inválida para ' + valorDe(b, 'nome') + ': a página deve ser 1 ou mais, X e Y não podem ser negativos, e largura e altura devem ser maiores que zero.', 'erro');
+      return;
+    }
+  }
   botao.disabled = true;
   let envelope = null;
   try {
@@ -325,7 +342,7 @@ $('#form-envelope').addEventListener('submit', async (e) => {
     novoSignatario();
   } catch (err) {
     mensagem(status, err.message + (envelope
-      ? ' O documento foi criado como rascunho; conclua pela lista abaixo.' : ''), 'erro');
+      ? ' O documento ficou como rascunho incompleto; não use "Enviar convites" nele. Corrija os dados e crie novamente.' : ''), 'erro');
   } finally {
     botao.disabled = false;
     carregarEnvelopes();
