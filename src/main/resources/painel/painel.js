@@ -247,7 +247,10 @@ function campoPosicao(nome, rotulo, valor) {
 
 function novoSignatario() {
   const lista = $('#signatarios');
-  const i = lista.children.length;
+  // Y padrao: abaixo do maior Y ja usado, para nao sobrepor campos (UI-05).
+  const ys = [...lista.querySelectorAll('[data-campo="y"]')]
+    .map((c) => Number(c.value)).filter((n) => Number.isFinite(n));
+  const yPadrao = ys.length ? Math.max(...ys) + 70 : 100;
   const idNome = 'sig-nome-' + Math.random().toString(36).slice(2, 8);
   const idEmail = 'sig-email-' + Math.random().toString(36).slice(2, 8);
   const bloco = el('div', { class: 'signatario' },
@@ -263,7 +266,7 @@ function novoSignatario() {
       el('div', { class: 'posicao' },
         campoPosicao('pagina', 'Página', 1),
         campoPosicao('x', 'X', 72),
-        campoPosicao('y', 'Y', 100 + 70 * i),
+        campoPosicao('y', 'Y', yPadrao),
         campoPosicao('largura', 'Largura', 200),
         campoPosicao('altura', 'Altura', 60))),
     el('button', { type: 'button', class: 'botao outline sm remover', text: 'Remover',
