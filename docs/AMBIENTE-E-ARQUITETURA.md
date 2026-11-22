@@ -41,7 +41,7 @@ mvn exec:java -Dexec.mainClass=sica.web.GatewayWeb -Dexec.args="8080 localhost 5
 |---|---|---|---|---|
 | `ADMIN_KEY` | Sim* | — | **Sim** | Chave do emissor. Exigida (`X-Admin-Key`) em `/envelopes/*` e `/api/*`, mas não em `/verify`. Compara em tempo constante. |
 | `BASE_URL` | Não | `http://localhost:8080` | Não | URL pública usada nos **links dos e-mails**. Sem barra final; deve começar com `http://` ou `https://`. |
-| `HTTPS_KEYSTORE_PATH` | Não | — | Não | Keystore PKCS#12 do TLS. **Sem ele o gateway sobe em HTTP simples** (só desenvolvimento). |
+| `HTTPS_KEYSTORE_PATH` | Não | — | Não | Keystore PKCS#12 do TLS, **só para produção**. Sem ele o gateway sobe em HTTP simples, que é o padrão local. |
 | `HTTPS_KEYSTORE_PASSWORD` | Se houver keystore | — | **Sim** | Senha do keystore HTTPS. Keystore informado e inválido **impede a subida** (não cai para HTTP). |
 
 \* Sem `ADMIN_KEY`, o módulo de assinatura **não sobe** (aviso no log) e as rotas `/api/*` do
@@ -52,7 +52,9 @@ pessoas, defina a chave.
 
 | Variável | Obrig. | Padrão | Sensível | Descrição |
 |---|---|---|---|---|
-| `EMAIL_PROVIDER` | Não | `console` | Não | `console` imprime a mensagem (com o link) no terminal e **não envia nada**; `resend` envia pela API do Resend. |
+| `EMAIL_PROVIDER` | Não | `console` | Não | `console` imprime a mensagem (com o link) no terminal e **não envia nada**; `smtp` entrega a um servidor SMTP local sem autenticação (Mailpit, no Docker); `resend` envia pela API do Resend. |
+| `SMTP_HOST` | Se `smtp` | `localhost` | Não | Servidor SMTP. No `docker-compose.yml` é `mailpit`. |
+| `SMTP_PORT` | Se `smtp` | `1025` | Não | Porta SMTP (1 a 65535). |
 | `RESEND_API_KEY` | Se `resend` | — | **Sim** | Chave `re_...` do Resend. Sem ela, `EMAIL_PROVIDER=resend` impede a subida. |
 | `EMAIL_FROM` | Não | `Angel Signature <onboarding@resend.dev>` | Não | Remetente. Com o remetente `resend.dev`, o Resend só entrega ao e-mail da própria conta; para outros destinatários, verifique um domínio. |
 
@@ -106,16 +108,19 @@ Trocar o certificado de teste por um A1 real é só configuração.
 
 ## 1.4 Perfis sugeridos
 
-**Desenvolvimento local** (sem e-mail real, sem internet):
+**Desenvolvimento local com Docker** (recomendado): `docker compose up --build`. O
+`docker-compose.yml` já define tudo: HTTP em `http://localhost:8080`, `EMAIL_PROVIDER=smtp`
+apontando para o Mailpit (caixa de entrada em `http://localhost:8025`) e um certificado de
+teste do selo gerado na primeira subida.
+
+**Desenvolvimento local sem Docker** (sem e-mail real):
 ```bash
 export ADMIN_KEY="<chave-de-teste>"
-export EMAIL_PROVIDER=console
+export EMAIL_PROVIDER=console             # ou smtp, com um Mailpit em localhost:1025
 export TSA_URL=none                       # opcional, só offline
 export SIGNING_CERT_PATH="certs/servico.p12"
 export SIGNING_CERT_PASSWORD="<senha>"
-export HTTPS_KEYSTORE_PATH="certs/https.p12"
-export HTTPS_KEYSTORE_PASSWORD="<senha>"
-export BASE_URL="https://localhost:8080"
+export BASE_URL="http://localhost:8080"   # HTTP local; HTTPS só em produção
 ```
 
 **Demonstração** (e-mail real só para a sua conta Resend):

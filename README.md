@@ -62,7 +62,7 @@ configuração, sem alterar código.
 
 ## Painel web
 
-Ao abrir `https://localhost:8080`, o emissor informa a **chave de administrador**
+Ao abrir `http://localhost:8080`, o emissor informa a **chave de administrador**
 (`ADMIN_KEY`) e acessa três áreas:
 
 | Área | O que faz |
@@ -206,7 +206,8 @@ Estados do signatário: `PENDING → VIEWED → SIGNED` (ou `DECLINED`).
 | Selo PAdES e carimbo de tempo | BouncyCastle 1.87 |
 | Banco de dados | SQLite (`sqlite-jdbc` 3.54.1.0) |
 | Carimbo de tempo | [FreeTSA.org](https://freetsa.org) (RFC 3161) |
-| E-mail | Console (desenvolvimento) ou [Resend](https://resend.com) (API HTTP) |
+| E-mail | Console, SMTP local com [Mailpit](https://mailpit.axllent.org) (desenvolvimento) ou [Resend](https://resend.com) (API HTTP) |
+| Ambiente local | Docker + Docker Compose (`Dockerfile`, `docker-compose.yml`) |
 | Certificado de teste | OpenSSL (`scripts/gerar-certificado-teste.sh`) |
 | Testes | JUnit 6 |
 | Frontend (painel, signatário e verificação pública) | HTML + CSS + JavaScript puro, sem frameworks, visual no estilo shadcn/ui |
@@ -215,115 +216,180 @@ Estados do signatário: `PENDING → VIEWED → SIGNED` (ou `DECLINED`).
 
 ## Como executar
 
-### Pré-requisitos
+Há duas formas de rodar o projeto: **com Docker** (recomendada, um único comando) ou
+**sem Docker** (Java e Maven instalados na máquina). Não rode as duas ao mesmo tempo,
+porque elas usam as mesmas portas.
 
-- **JDK 17+** e **Maven** (`java -version`, `mvn -version`)
-- **OpenSSL** (para gerar o certificado de teste)
-- Acesso à internet para o carimbo de tempo do FreeTSA (ou `TSA_URL=none` em
-  desenvolvimento offline)
+### Os dois links que você vai usar
 
-### 1. Compilar e testar
+| Link | Para quê |
+|---|---|
+| **http://localhost:8080** | **Angel Signature**: painel do emissor, página de assinatura e verificação (`/verify`) |
+| **http://localhost:8025** | **Caixa de entrada dos e-mails (Mailpit)**: para conferir se os convites e o PDF final foram enviados e abrir o link de assinatura |
+
+O link dos e-mails só funciona quando o Mailpit está rodando. Ele sobe sozinho com o
+Docker; sem Docker, veja a opção B abaixo.
+
+---
+
+### Opção A: com Docker (recomendado)
+
+**Pré-requisito:** [Docker Desktop](https://www.docker.com/products/docker-desktop/)
+instalado e **aberto**.
+
+**1. Subir tudo**, na pasta do projeto:
+
+```bash
+docker compose up --build
+```
+
+Na primeira vez demora alguns minutos (baixa as imagens e compila o projeto). Está pronto
+quando aparecer:
+
+```
+gateway-1  | [Gateway] Interface web em http://localhost:8080
+```
+
+Sobem três serviços, todos em **HTTP** (ambiente local):
+
+| Serviço | Endereço | O que é |
+|---|---|---|
+| `gateway` | http://localhost:8080 | Angel Signature (painel, assinatura e verificação) |
+| `mailpit` | http://localhost:8025 | Caixa de entrada local: **todo e-mail fica aqui, nada sai para a internet** |
+| `sica-tcp` | `localhost:5050` | Servidor TCP do SiCA |
+
+**2. Entrar no painel:** abra http://localhost:8080 e informe a chave de administrador,
+que é o valor de `ADMIN_KEY` no seu `.env` (sem `.env`, a chave é `admin-local`).
+
+**3. Testar o envio de e-mail:** na aba **Assinaturas**, crie um documento com um
+signatário (pode ser um e-mail inventado, como `fulano@exemplo.com`) e clique em
+**Criar e enviar convites**. Depois abra http://localhost:8025: o convite aparece na
+caixa de entrada. Abra o e-mail e clique no link para assinar. Quando todos assinarem,
+o e-mail **"Documento assinado"** chega com o PDF final anexado.
+
+**Comandos úteis:**
+
+| Comando | O que faz |
+|---|---|
+| `Ctrl+C` ou `docker compose down` | Para tudo (os dados são mantidos) |
+| `docker compose up -d --build` | Sobe em segundo plano, liberando o terminal |
+| `docker compose logs -f gateway` | Mostra o log do gateway |
+| `docker compose down -v` | Para tudo e **apaga os dados** (banco, PDFs e certificado de teste) |
+| `TSA_URL=none docker compose up --build` | Sobe sem carimbo de tempo, para trabalhar **sem internet** |
+
+**Observações:**
+- Um certificado **de teste** do selo é gerado sozinho na primeira subida, então a
+  finalização do PDF funciona sem passo manual.
+- O carimbo de tempo usa o FreeTSA, que precisa de internet.
+- No Docker o e-mail é **sempre** o Mailpit (`EMAIL_PROVIDER=smtp`, fixo no
+  `docker-compose.yml`). O Resend não é usado.
+
+---
+
+### Opção B: sem Docker
+
+**Pré-requisitos:**
+- **JDK 17+** e **Maven** (`java -version`, `mvn -version`);
+- **OpenSSL**, para gerar o certificado de teste;
+- internet para o carimbo de tempo do FreeTSA (ou `TSA_URL=none` para trabalhar offline).
+
+**1. Compilar e testar**
 
 ```bash
 mvn clean package
 ```
 
-### 2. Gerar os certificados de teste
+**2. Gerar o certificado de teste do selo**
 
 ```bash
 scripts/gerar-certificado-teste.sh certs     # AC de teste + certificado do selo PAdES
-scripts/gerar-certificado-https.sh certs     # certificado HTTPS do servidor (emitido pela mesma AC)
 ```
 
-Os scripts pedem uma senha e criam, em `certs/`:
+O script pede uma senha e cria, em `certs/`, o `ac-teste.crt` (AC de teste, pública) e o
+`servico.p12` (certificado usado no selo dos PDFs). A pasta `certs/` está no `.gitignore`
+e **nunca deve ser versionada**.
 
-- `ac-teste.crt`: AC de teste (pública);
-- `servico.p12`: certificado do serviço, usado no selo dos PDFs;
-- `https.p12`: certificado TLS do servidor (`localhost`, `127.0.0.1`).
-
-Para abrir o link pelo celular na mesma rede, passe o IP da máquina:
-`scripts/gerar-certificado-https.sh certs "" 192.168.0.10`.
-
-A pasta `certs/` está no `.gitignore` e **nunca deve ser versionada**.
-
-> **Aviso do navegador:** como a AC é de teste, o navegador mostra "conexão não
-> segura" na primeira vez. Opções: aceitar o aviso na demonstração, importar
-> `certs/ac-teste.crt` como AC confiável (o que vale para o site **e** para o
-> selo dos PDFs), ou usar o [mkcert](https://github.com/FiloSottile/mkcert):
-> `mkcert -install && mkcert -pkcs12 localhost 127.0.0.1`, que gera
-> `localhost+1.p12` (senha `changeit`), confiável no navegador local.
-
-### 3. Subir o serviço
-
-Copie o modelo de variáveis e preencha (o `.env` está no `.gitignore` e **nunca deve ser
-versionado**):
+**3. Configurar as variáveis**
 
 ```bash
 cp .env.example .env
-# edite o .env: ADMIN_KEY, senhas dos certificados, e (opcional) a chave do Resend
-source .env
+# edite o .env: ADMIN_KEY e SIGNING_CERT_PASSWORD (a senha do passo 2)
 ```
 
-Suba o servidor TCP do SiCA e, em outro terminal, o gateway web:
+O `.env` está no `.gitignore` e **nunca deve ser versionado**. As variáveis são lidas
+**apenas na inicialização**: depois de editar o `.env`, rode `source .env` e reinicie o
+gateway.
+
+**4. Escolher para onde vão os e-mails** (variável `EMAIL_PROVIDER` no `.env`):
+
+| Valor | Onde você vê o e-mail |
+|---|---|
+| `console` (padrão) | No **terminal do gateway**: nenhum e-mail é enviado; o texto e o link de assinatura são impressos ali |
+| `smtp` | Na caixa de entrada **http://localhost:8025**. Precisa do Mailpit rodando: `docker compose up -d mailpit` (ou `docker run -p 1025:1025 -p 8025:8025 axllent/mailpit`), com `SMTP_HOST=localhost` e `SMTP_PORT=1025` |
+| `resend` | Na caixa de e-mail **real** do destinatário. Exige `RESEND_API_KEY`; sem domínio verificado, o Resend só entrega ao e-mail da própria conta |
+
+**5. Subir o serviço**, em dois terminais:
 
 ```bash
-# terminal 1: servidor TCP (área de compartilhamento)
+# terminal 1: servidor TCP do SiCA (área de compartilhamento)
 mvn exec:java -Dexec.mainClass=sica.server.Servidor -Dexec.args="5050"
 
 # terminal 2: gateway web (painel + assinatura)
 source .env
 mvn exec:java -Dexec.mainClass=sica.web.GatewayWeb -Dexec.args="8080 localhost 5050"
-# [Gateway] Interface web em https://localhost:8080
+# [Gateway] Interface web em http://localhost:8080
 ```
 
-As variáveis são lidas **apenas na inicialização**: depois de editar o `.env`, rode
-`source .env` e reinicie o gateway.
+Não feche os terminais: fechar desliga o servidor (e o navegador passa a mostrar
+"Failed to fetch").
 
-Com `EMAIL_PROVIDER=console` (padrão), **nenhum e-mail é enviado**: a mensagem, com o
-**link de assinatura**, aparece no terminal do gateway. Para enviar de verdade, use
-`EMAIL_PROVIDER=resend` e a `RESEND_API_KEY`.
+**Sobre HTTPS:** localmente o servidor roda em **HTTP**, sem certificado TLS. O HTTPS
+(`HTTPS_KEYSTORE_PATH`) é para **produção**, com um certificado real. Para testar o HTTPS
+mesmo assim, use `scripts/gerar-certificado-https.sh certs`, que cria `certs/https.p12`.
 
-### 4. Criar e enviar um envelope
+---
 
-O caminho mais simples é o **painel web** (aba Assinaturas). Pela API, o equivalente é
-abaixo; nos exemplos, `--cacert certs/ac-teste.crt` faz o `curl` confiar no
-certificado de teste.
+### Criar e enviar um envelope pela API
+
+Vale para as duas opções. O caminho mais simples é o **painel web** (aba Assinaturas).
+Pela API, o equivalente é:
 
 ```bash
 # Cria o envelope com o PDF
-curl --cacert certs/ac-teste.crt -H "X-Admin-Key: $ADMIN_KEY" \
+curl -H "X-Admin-Key: $ADMIN_KEY" \
      -F "titulo=Contrato de Prestação de Serviços" \
      -F "arquivo=@contrato.pdf" \
-     https://localhost:8080/envelopes
+     http://localhost:8080/envelopes
 # -> {"id":"<ID>", "sha256Original":"...", "status":"DRAFT", ...}
 
 # Adiciona um signatário (coordenadas em pontos do PDF, origem no canto inferior esquerdo)
-curl --cacert certs/ac-teste.crt -H "X-Admin-Key: $ADMIN_KEY" \
+curl -H "X-Admin-Key: $ADMIN_KEY" \
      -d "nome=Fulano de Tal" -d "email=fulano@exemplo.com" \
      -d pagina=1 -d x=72 -d y=100 -d largura=200 -d altura=60 \
-     https://localhost:8080/envelopes/<ID>/signers
+     http://localhost:8080/envelopes/<ID>/signers
 
 # Envia os convites
-curl --cacert certs/ac-teste.crt -H "X-Admin-Key: $ADMIN_KEY" -X POST \
-     https://localhost:8080/envelopes/<ID>/send
+curl -H "X-Admin-Key: $ADMIN_KEY" -X POST \
+     http://localhost:8080/envelopes/<ID>/send
 ```
 
-Abra o link impresso no terminal (`https://localhost:8080/assinar/<token>`),
-assine e, ao final, baixe o PDF selado:
+Abra o link de assinatura (`http://localhost:8080/assinar/<token>`), que está no e-mail do
+Mailpit (http://localhost:8025) ou, com `EMAIL_PROVIDER=console`, no terminal do gateway.
+Assine e, ao final, baixe o PDF selado:
 
 ```bash
-curl --cacert certs/ac-teste.crt -H "X-Admin-Key: $ADMIN_KEY" -o final.pdf \
-     https://localhost:8080/envelopes/<ID>/download
+curl -H "X-Admin-Key: $ADMIN_KEY" -o final.pdf \
+     http://localhost:8080/envelopes/<ID>/download
 ```
 
-### 5. Verificar o documento final
+### Verificar o documento final
 
-Abra `https://localhost:8080/verify`, escolha o `final.pdf` e clique em
+Abra `http://localhost:8080/verify`, escolha o `final.pdf` e clique em
 **Verificar documento**. Também é possível consultar a API pública:
 
 ```bash
-curl --cacert certs/ac-teste.crt -F "arquivo=@final.pdf" \
-     https://localhost:8080/verify
+curl -F "arquivo=@final.pdf" \
+     http://localhost:8080/verify
 ```
 
 A resposta contém `autentico`, `integro`, `registrado`, `sha256`,
@@ -346,13 +412,15 @@ retornam `400`; arquivos acima do limite retornam `413`.
 | Variável | Padrão | Descrição |
 |---|---|---|
 | `ADMIN_KEY` | — | **Obrigatória** para ativar o módulo. Chave das rotas do emissor (`X-Admin-Key`) |
-| `HTTPS_KEYSTORE_PATH` | — | Certificado TLS do servidor (`.p12`). **Sem ele o servidor usa HTTP sem criptografia** (só desenvolvimento) |
+| `HTTPS_KEYSTORE_PATH` | — | Certificado TLS do servidor (`.p12`), **só em produção**. Sem ele o servidor usa HTTP (padrão local) |
 | `HTTPS_KEYSTORE_PASSWORD` | — | Senha do certificado TLS |
 | `SIGNING_CERT_PATH` | — | Arquivo `.p12`/`.pfx` do certificado. Sem ele, a finalização fica desativada |
 | `SIGNING_CERT_PASSWORD` | — | Senha do `.p12` |
 | `TSA_URL` | `https://freetsa.org/tsr` | Servidor RFC 3161. `none` desativa (só desenvolvimento) |
 | `BASE_URL` | `http://localhost:8080` | Endereço público usado nos links dos e-mails |
-| `EMAIL_PROVIDER` | `console` | `console` (só imprime no terminal) ou `resend` (envia de verdade) |
+| `EMAIL_PROVIDER` | `console` | `console` (só imprime no terminal), `smtp` (servidor local, ex.: Mailpit) ou `resend` (envia de verdade) |
+| `SMTP_HOST` | `localhost` | Servidor SMTP (com `EMAIL_PROVIDER=smtp`; no Docker é `mailpit`) |
+| `SMTP_PORT` | `1025` | Porta SMTP (com `EMAIL_PROVIDER=smtp`) |
 | `RESEND_API_KEY` | — | Chave do Resend (obrigatória com `EMAIL_PROVIDER=resend`) |
 | `EMAIL_FROM` | `Angel Signature <onboarding@resend.dev>` | Remetente |
 | `SICA_DB_PATH` | `data/assinatura.db` | Banco SQLite |
@@ -509,6 +577,9 @@ poppler): *"Signature is Valid"* e *"Total document signed"*.
 ```
 angel-signature/
 ├── pom.xml
+├── Dockerfile                           # imagem única (servidor TCP e gateway)
+├── docker-compose.yml                   # ambiente local: gateway + SiCA TCP + Mailpit
+├── docker/entrypoint.sh                 # gera o certificado de teste e inicia o Java
 ├── scripts/gerar-certificado-teste.sh   # AC de teste + certificado do serviço
 ├── scripts/gerar-certificado-https.sh   # certificado TLS do servidor web
 ├── .env.example                         # modelo das variáveis de ambiente (o .env não é versionado)
@@ -523,7 +594,7 @@ angel-signature/
 │   │   ├── repositorio/ SQLite (JDBC)
 │   │   ├── servico/     envelopes, signatários, assinatura, finalização, verificação
 │   │   ├── pdf/         montagem, selo PAdES, carimbo de tempo, verificação
-│   │   ├── email/       console e Resend
+│   │   ├── email/       console, SMTP (Mailpit) e Resend
 │   │   ├── seguranca/   hashes e tokens
 │   │   └── web/         rotas HTTP do emissor, signatário e verificação
 │   ├── server/          servidor TCP do SiCA
@@ -625,7 +696,7 @@ mvn exec:java -Dexec.mainClass=sica.server.Servidor -Dexec.args="5050"
 # Cliente de linha de comando (outro terminal)
 mvn exec:java -Dexec.mainClass=sica.client.Cliente -Dexec.args="localhost 5050"
 
-# Interface web (outro terminal): https://localhost:8080 (aba Compartilhamento; pede a ADMIN_KEY)
+# Interface web (outro terminal): http://localhost:8080 (aba Compartilhamento; pede a ADMIN_KEY)
 source .env
 mvn exec:java -Dexec.mainClass=sica.web.GatewayWeb -Dexec.args="8080 localhost 5050"
 ```

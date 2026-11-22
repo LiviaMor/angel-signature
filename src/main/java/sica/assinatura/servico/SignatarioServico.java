@@ -6,6 +6,8 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -58,6 +60,8 @@ public final class SignatarioServico {
     private static final Pattern EMAIL =
             Pattern.compile("^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$");
     private static final Pattern CONTROLE = Pattern.compile("\\p{Cntrl}");
+    private static final DateTimeFormatter DATA_BRASILIA =
+            DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(ZoneId.of("America/Sao_Paulo"));
 
     private final Banco banco;
     private final Path storage;
@@ -228,7 +232,7 @@ public final class SignatarioServico {
                 + "Voce foi convidado(a) a assinar o documento \"" + e.titulo() + "\".\n\n"
                 + "Acesse o link abaixo para ler e assinar:\n" + link + "\n\n"
                 + "Este link e pessoal e intransferivel; nao o encaminhe.\n"
-                + "Valido ate " + expira + " (UTC).\n"
+                + "Valido ate " + DATA_BRASILIA.format(expira) + " (horario de Brasilia).\n"
                 + "Hash SHA-256 do documento: " + e.sha256Original() + "\n\n"
                 + "Angel Signature — Anjos Tecnologia\n";
         String html = "<p>Ol&aacute;, " + html(s.nome()) + ".</p>"
@@ -236,7 +240,7 @@ public final class SignatarioServico {
                 + html(e.titulo()) + "</b>.</p>"
                 + "<p><a href=\"" + html(link) + "\">Ler e assinar o documento</a></p>"
                 + "<p>Este link &eacute; pessoal e intransfer&iacute;vel; n&atilde;o o encaminhe."
-                + "<br>V&aacute;lido at&eacute; " + html(expira.toString()) + " (UTC).</p>"
+                + "<br>V&aacute;lido at&eacute; " + html(DATA_BRASILIA.format(expira)) + " (hor&aacute;rio de Bras&iacute;lia).</p>"
                 + "<p style=\"color:#666;font-size:12px\">Hash SHA-256 do documento: "
                 + html(e.sha256Original()) + "</p>"
                 + "<p style=\"color:#666;font-size:12px\">Angel Signature &mdash; Anjos Tecnologia</p>";

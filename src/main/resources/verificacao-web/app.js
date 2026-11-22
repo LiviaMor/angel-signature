@@ -23,8 +23,8 @@ function dataUtc(iso) {
   return new Intl.DateTimeFormat('pt-BR', {
     dateStyle: 'short',
     timeStyle: 'medium',
-    timeZone: 'UTC'
-  }).format(data) + ' UTC';
+    timeZone: 'America/Sao_Paulo'
+  }).format(data) + ' (horário de Brasília)';
 }
 
 function mostrarResultado(dados) {

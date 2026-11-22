@@ -189,8 +189,22 @@
     quadro = $('quadro');
     ctx = quadro.getContext('2d');
     const escala = Math.min(window.devicePixelRatio || 1, 2);
+    let larguraAnterior = 0;
     const ajustar = () => {
       const r = quadro.getBoundingClientRect();
+      // Quadro oculto (modo fonte) ou so a altura mudou (barra do celular): nao refaz.
+      if (r.width === 0 || r.width === larguraAnterior) {
+        return;
+      }
+      // Guarda o desenho atual para redesenhar no novo tamanho.
+      let copia = null;
+      if (tracos > 0 && quadro.width > 0 && quadro.height > 0) {
+        copia = document.createElement('canvas');
+        copia.width = quadro.width;
+        copia.height = quadro.height;
+        copia.getContext('2d').drawImage(quadro, 0, 0);
+      }
+      larguraAnterior = r.width;
       quadro.width = Math.round(r.width * escala);
       quadro.height = Math.round(r.height * escala);
       ctx.setTransform(escala, 0, 0, escala, 0, 0);
@@ -198,7 +212,14 @@
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.strokeStyle = '#0d1b4c';
-      tracos = 0;
+      if (copia) {
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.drawImage(copia, 0, 0, quadro.width, quadro.height);
+        ctx.restore();
+      } else {
+        tracos = 0;
+      }
     };
     ajustar();
     window.addEventListener('resize', ajustar);
@@ -344,16 +365,22 @@
     const status = $('status-recusar');
     const motivo = $('motivo').value.trim();
     if (!motivo) { status.textContent = 'Informe o motivo da recusa.'; $('motivo').focus(); return; }
+    // Desativa o botao ja no primeiro clique para nao enviar varias recusas (UI-03).
+    const botao = ev.currentTarget.querySelector('button[type="submit"]');
+    botao.disabled = true;
+    status.textContent = 'Enviando recusa…';
     const corpo = new URLSearchParams({ motivo });
     try {
       const r = await fetch(api + '/decline', { method: 'POST', body: corpo });
       if (!r.ok) {
         status.textContent = await erroDe(r);
+        botao.disabled = false;
         return;
       }
       bloquear('Você recusou a assinatura deste documento.', null);
     } catch (e) {
       status.textContent = 'Falha de conexão. Tente novamente.';
+      botao.disabled = false;
     }
   });
 

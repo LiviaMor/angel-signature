@@ -84,7 +84,7 @@ class MontadorPdfTest {
             assertTrue(manifesto.contains("Maria Souza <maria@exemplo.com>"));
             assertTrue(manifesto.contains("200.1.2.3"));
             assertTrue(manifesto.contains("envelope.created"));
-            assertTrue(manifesto.contains("02/11/2026 16:00:00 UTC"));
+            assertTrue(manifesto.contains("02/11/2026 13:00:00 (horário de Brasília)"));
             assertTrue(manifesto.contains("https://app.exemplo/verify"));
             assertTrue(manifesto.contains("Lei 14.063/2020"));
         }
