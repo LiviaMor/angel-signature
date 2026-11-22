@@ -3,7 +3,7 @@ package sica.assinatura.pdf;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.time.Instant;
-import java.time.ZoneOffset;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -36,7 +36,7 @@ import sica.assinatura.modelo.Signatario;
 public final class MontadorPdf {
 
     private static final DateTimeFormatter DATA =
-            DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss 'UTC'").withZone(ZoneOffset.UTC);
+            DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss '(horário de Brasília)'").withZone(ZoneId.of("America/Sao_Paulo"));
     private static final PDType1Font NORMAL = new PDType1Font(Standard14Fonts.FontName.HELVETICA);
     private static final PDType1Font NEGRITO =
             new PDType1Font(Standard14Fonts.FontName.HELVETICA_BOLD);

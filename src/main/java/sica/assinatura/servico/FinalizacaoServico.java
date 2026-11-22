@@ -8,7 +8,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.text.Normalizer;
 import java.time.Instant;
-import java.time.ZoneOffset;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Calendar;
 import java.util.List;
@@ -55,7 +55,7 @@ public final class FinalizacaoServico {
 
     static final String NOME_FINAL = "final.pdf";
     private static final DateTimeFormatter DATA =
-            DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm 'UTC'").withZone(ZoneOffset.UTC);
+            DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm '(horário de Brasília)'").withZone(ZoneId.of("America/Sao_Paulo"));
 
     private final Banco banco;
     private final Path storage;
