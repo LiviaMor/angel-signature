@@ -1,0 +1,71 @@
+# Ambiente LOCAL completo do Angel Signature.
+#
+#   docker compose up --build
+#
+# Sobe:
+#   - gateway   painel, assinatura e verificacao ... http://localhost:8080
+#   - mailpit   caixa de entrada dos e-mails ....... http://localhost:8025
+#   - sica-tcp  servidor TCP do SiCA ............... localhost:5050
+#
+# Tudo em HTTP simples: e um ambiente de desenvolvimento. Nenhum e-mail sai
+# para a internet; todos ficam presos no Mailpit.
+#
+# A chave do painel e ADMIN_KEY (do seu .env, se existir; senao "admin-local").
+
+name: angel-signature
+
+services:
+  sica-tcp:
+    build: .
+    image: angel-signature:local
+    command: ["sica.server.Servidor", "5050"]
+    ports:
+      - "127.0.0.1:5050:5050"
+    volumes:
+      - server-files:/app/server-files
+    restart: unless-stopped
+
+  gateway:
+    build: .
+    image: angel-signature:local
+    command: ["sica.web.GatewayWeb", "8080", "sica-tcp", "5050"]
+    depends_on:
+      - sica-tcp
+      - mailpit
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      ADMIN_KEY: ${ADMIN_KEY:-admin-local}
+      BASE_URL: http://localhost:8080
+      # E-mail: servidor SMTP local (Mailpit), sem autenticacao.
+      EMAIL_PROVIDER: smtp
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      EMAIL_FROM: Angel Signature <nao-responda@angel-signature.local>
+      # Certificado de TESTE do selo, gerado sozinho no volume "certs".
+      SIGNING_CERT_PATH: /app/certs/servico.p12
+      SIGNING_CERT_PASSWORD: senha-local-de-teste
+      # Carimbo de tempo (precisa de internet). Use TSA_URL=none para trabalhar offline.
+      TSA_URL: ${TSA_URL:-https://freetsa.org/tsr}
+      SICA_DB_PATH: /app/data/assinatura.db
+      SICA_STORAGE_DIR: /app/storage
+      SICA_SERVER_FILES_DIR: /app/server-files
+    volumes:
+      - data:/app/data
+      - storage:/app/storage
+      - server-files:/app/server-files
+      - certs:/app/certs
+    restart: unless-stopped
+
+  mailpit:
+    image: axllent/mailpit:v1.34
+    ports:
+      - "127.0.0.1:8025:8025"   # caixa de entrada (web)
+      - "127.0.0.1:1025:1025"   # SMTP
+    restart: unless-stopped
+
+volumes:
+  data:
+  storage:
+  server-files:
+  certs:
