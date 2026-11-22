@@ -365,16 +365,22 @@
     const status = $('status-recusar');
     const motivo = $('motivo').value.trim();
     if (!motivo) { status.textContent = 'Informe o motivo da recusa.'; $('motivo').focus(); return; }
+    // Desativa o botao ja no primeiro clique para nao enviar varias recusas (UI-03).
+    const botao = ev.currentTarget.querySelector('button[type="submit"]');
+    botao.disabled = true;
+    status.textContent = 'Enviando recusa…';
     const corpo = new URLSearchParams({ motivo });
     try {
       const r = await fetch(api + '/decline', { method: 'POST', body: corpo });
       if (!r.ok) {
         status.textContent = await erroDe(r);
+        botao.disabled = false;
         return;
       }
       bloquear('Você recusou a assinatura deste documento.', null);
     } catch (e) {
       status.textContent = 'Falha de conexão. Tente novamente.';
+      botao.disabled = false;
     }
   });
 
