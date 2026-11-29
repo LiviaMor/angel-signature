@@ -44,6 +44,16 @@ mvn exec:java -Dexec.mainClass=sica.web.GatewayWeb -Dexec.args="8080 localhost 5
 | `HTTPS_KEYSTORE_PATH` | Não | — | Não | Keystore PKCS#12 do TLS, **só para produção**. Sem ele o gateway sobe em HTTP simples, que é o padrão local. |
 | `HTTPS_KEYSTORE_PASSWORD` | Se houver keystore | — | **Sim** | Senha do keystore HTTPS. Keystore informado e inválido **impede a subida** (não cai para HTTP). |
 
+### Canal TCP do SiCA (TLS e mTLS)
+
+| Variável | Obrig. | Padrão | Sensível | Descrição |
+|---|---|---|---|---|
+| `SICA_TLS_CA` | Não | `certs/ac-teste.crt` | Não | AC em que o cliente confia para validar o servidor e em que o servidor confia para validar o cliente (mTLS). |
+| `SICA_TLS_KEYSTORE_PATH` | Não | `certs/https.p12` (ou `HTTPS_KEYSTORE_PATH`) | Não | Certificado TLS do **servidor TCP**. Separado do HTTPS do gateway. |
+| `SICA_TLS_KEYSTORE_PASSWORD` | Sim (servidor TCP) | `HTTPS_KEYSTORE_PASSWORD` | **Sim** | Senha do certificado do servidor TCP. Sem ela o servidor TCP não sobe. |
+| `SICA_CLIENT_KEYSTORE_PATH` | Não | `certs/cliente.p12` | Não | Certificado de cliente que o gateway e a CLI apresentam (mTLS). |
+| `SICA_CLIENT_KEYSTORE_PASSWORD` | Sim (gateway e CLI) | — | **Sim** | Senha do certificado de cliente. Sem ela, as operações do SiCA falham. |
+
 \* Sem `ADMIN_KEY`, o módulo de assinatura **não sobe** (aviso no log) e as rotas `/api/*` do
 SiCA ficam **abertas**, como no projeto original. Em qualquer ambiente acessível por outras
 pessoas, defina a chave.
@@ -103,6 +113,8 @@ Trocar o certificado de teste por um A1 real é só configuração.
 | Sem `HTTPS_KEYSTORE_PATH` | HTTP sem criptografia, com aviso no log. |
 | `HTTPS_KEYSTORE_PATH` definido sem senha correta | Falha na subida. |
 | Número inválido (ex.: `MAX_PDF_BYTES=abc`) | Falha na subida. |
+| Servidor TCP sem `SICA_TLS_KEYSTORE_PASSWORD` | Falha na subida (não há modo texto puro). |
+| Cliente TCP sem certificado de cliente, ou com certificado de outra AC | O servidor recusa a conexão no handshake (mTLS). |
 | PDF final desconhecido ou adulterado em `/verify` | HTTP `200`, com `autentico: false` e motivo no JSON. |
 | PDF não válido ou acima do limite em `/verify` | HTTP `400` ou `413`, respectivamente. |
 
@@ -110,8 +122,8 @@ Trocar o certificado de teste por um A1 real é só configuração.
 
 **Desenvolvimento local com Docker** (recomendado): `docker compose up --build`. O
 `docker-compose.yml` já define tudo: HTTP em `http://localhost:8080`, `EMAIL_PROVIDER=smtp`
-apontando para o Mailpit (caixa de entrada em `http://localhost:8025`) e um certificado de
-teste do selo gerado na primeira subida.
+apontando para o Mailpit (caixa de entrada em `http://localhost:8025`) e os certificados de
+teste (selo, TLS do TCP e cliente mTLS) gerados na primeira subida pelo serviço `certs`.
 
 **Desenvolvimento local sem Docker** (sem e-mail real):
 ```bash
@@ -121,7 +133,10 @@ export TSA_URL=none                       # opcional, só offline
 export SIGNING_CERT_PATH="certs/servico.p12"
 export SIGNING_CERT_PASSWORD="<senha>"
 export BASE_URL="http://localhost:8080"   # HTTP local; HTTPS só em produção
+export SICA_TLS_KEYSTORE_PASSWORD="<senha>"     # TLS do servidor TCP (certs/https.p12)
+export SICA_CLIENT_KEYSTORE_PASSWORD="<senha>"  # mTLS (certs/cliente.p12)
 ```
+Ou rode `scripts/iniciar.sh`, que cria o `.env`, os certificados e sobe tudo.
 
 **Demonstração** (e-mail real só para a sua conta Resend):
 ```bash
@@ -135,7 +150,8 @@ export RESEND_API_KEY="re_..."            # destinatário = e-mail da conta
 - Certificado **A1 real** em `SIGNING_CERT_*`; `TSA_URL` de uma TSA confiável.
 - Domínio verificado no Resend e `EMAIL_FROM` desse domínio.
 - `SICA_DB_PATH`, `SICA_STORAGE_DIR` e `SICA_SERVER_FILES_DIR` em **disco persistente**, com backup.
-- O servidor TCP do SiCA **fora da internet** (sem autenticação nem TLS); só rede interna.
+- O servidor TCP do SiCA **fora da internet**, só em rede interna. Ele já usa TLS com mTLS,
+  mas o certificado de cliente identifica a máquina, não a pessoa.
 - `ADMIN_KEY` longa e aleatória (por exemplo `openssl rand -hex 24`), trocada se vazar.
 
 ## 1.5 Pastas geradas em execução
@@ -143,7 +159,7 @@ export RESEND_API_KEY="re_..."            # destinatário = e-mail da conta
 | Pasta/arquivo | Conteúdo | No git? |
 |---|---|---|
 | `.env` | Segredos locais | Não (`.gitignore`) |
-| `certs/` | AC de teste, `servico.p12`, `https.p12` | Não |
+| `certs/` | AC de teste, `servico.p12`, `https.p12`, `cliente.p12` | Não |
 | `data/` | Banco SQLite (`.db`, `-wal`, `-shm`) | Não |
 | `storage/` | PDFs originais e finais por envelope | Não |
 | `server-files/` | Arquivos do SiCA e **PDFs finais assinados** publicados | Não neste clone (excluído em `.git/info/exclude`, não no `.gitignore` do repositório) |
@@ -164,7 +180,7 @@ CSS e JavaScript puros servidos pelo próprio gateway. O núcleo TCP do SiCA (`s
 
 ```
 Navegador ──HTTPS──► GatewayWeb ──┬── PainelWeb            (arquivos estáticos do painel)
-(emissor/signatário)              ├── /api/*  ──socket TCP──► Servidor SiCA (server-files/)
+(emissor/signatário)              ├── /api/*  ──TCP + mTLS──► Servidor SiCA (server-files/)
                                   └── sica.assinatura (/envelopes, /sign, /verify)
                                          │
    web  ──►  servico  ──►  repositorio ──► SQLite (data/)
@@ -335,7 +351,8 @@ acrescente o rótulo no painel (`painel.js`, tabelas `STATUS_*` e `EVENTOS`).
 
 - **Nó único:** SQLite e disco local; não há escala horizontal nem alta disponibilidade.
 - **Sem exclusão/retenção automática** de dados; a auditoria é imutável por desenho.
-- **TCP do SiCA sem autenticação nem TLS:** manter em rede interna.
+- **TCP do SiCA com mTLS, mas sem usuário:** o certificado identifica a máquina; não há
+  revogação individual. Manter em rede interna.
 - **Identificação do signatário** pelo acesso ao e-mail (sem OTP).
 - **Certificado de teste:** o selo aparece como "não confiável" em leitores de PDF.
 - **Expiração e cancelamento de envelopes** (`EXPIRED`/`CANCELED`) ainda não implementados.

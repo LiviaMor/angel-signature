@@ -250,7 +250,8 @@ quando aparecer:
 gateway-1  | [Gateway] Interface web em http://localhost:8080
 ```
 
-Sobem três serviços, todos em **HTTP** (ambiente local):
+Sobem três serviços. A web roda em **HTTP** (ambiente local); o canal entre o gateway e o
+servidor TCP usa **TLS com mTLS** (veja [Segurança](#segurança)):
 
 | Serviço | Endereço | O que é |
 |---|---|---|
@@ -278,8 +279,9 @@ o e-mail **"Documento assinado"** chega com o PDF final anexado.
 | `TSA_URL=none docker compose up --build` | Sobe sem carimbo de tempo, para trabalhar **sem internet** |
 
 **Observações:**
-- Um certificado **de teste** do selo é gerado sozinho na primeira subida, então a
-  finalização do PDF funciona sem passo manual.
+- Os certificados **de teste** (selo do PDF, TLS do servidor TCP e certificado de cliente do
+  mTLS) são gerados sozinhos na primeira subida, pelo serviço `certs`, e ficam no volume
+  `certs`. Nenhum passo manual.
 - O carimbo de tempo usa o FreeTSA, que precisa de internet.
 - No Docker o e-mail é **sempre** o Mailpit (`EMAIL_PROVIDER=smtp`, fixo no
   `docker-compose.yml`). O Resend não é usado.
@@ -299,21 +301,33 @@ o e-mail **"Documento assinado"** chega com o PDF final anexado.
 mvn clean package
 ```
 
-**2. Gerar o certificado de teste do selo**
+> **Atalho:** `scripts/iniciar.sh` faz os passos 2, 3 e 5 sozinho: cria o `.env` com chave e
+> senhas geradas, gera os certificados, compila e sobe os dois servidores (Ctrl+C encerra).
+
+**2. Gerar os certificados de teste**
 
 ```bash
 scripts/gerar-certificado-teste.sh certs     # AC de teste + certificado do selo PAdES
+scripts/gerar-certificado-https.sh certs     # TLS do servidor TCP (emitido pela mesma AC)
+scripts/gerar-certificado-cliente.sh certs   # certificado de cliente (mTLS) do gateway e da CLI
 ```
 
-O script pede uma senha e cria, em `certs/`, o `ac-teste.crt` (AC de teste, pública) e o
-`servico.p12` (certificado usado no selo dos PDFs). A pasta `certs/` está no `.gitignore`
-e **nunca deve ser versionada**.
+Cada script pede uma senha e cria, em `certs/`:
+
+- `ac-teste.crt`: AC de teste (pública);
+- `servico.p12`: certificado usado no selo dos PDFs;
+- `https.p12`: certificado TLS do servidor TCP (`localhost`, `127.0.0.1`);
+- `cliente.p12`: certificado de cliente, exigido pelo servidor TCP (mTLS). Para outra
+  máquina, gere um com outro nome: `scripts/gerar-certificado-cliente.sh certs "" maquina2`.
+
+A pasta `certs/` está no `.gitignore` e **nunca deve ser versionada**.
 
 **3. Configurar as variáveis**
 
 ```bash
 cp .env.example .env
-# edite o .env: ADMIN_KEY e SIGNING_CERT_PASSWORD (a senha do passo 2)
+# edite o .env: ADMIN_KEY e as senhas do passo 2 (SIGNING_CERT_PASSWORD,
+# SICA_TLS_KEYSTORE_PASSWORD e SICA_CLIENT_KEYSTORE_PASSWORD)
 ```
 
 O `.env` está no `.gitignore` e **nunca deve ser versionado**. As variáveis são lidas
@@ -332,6 +346,7 @@ gateway.
 
 ```bash
 # terminal 1: servidor TCP do SiCA (área de compartilhamento)
+source .env
 mvn exec:java -Dexec.mainClass=sica.server.Servidor -Dexec.args="5050"
 
 # terminal 2: gateway web (painel + assinatura)
@@ -345,7 +360,8 @@ Não feche os terminais: fechar desliga o servidor (e o navegador passa a mostra
 
 **Sobre HTTPS:** localmente o servidor roda em **HTTP**, sem certificado TLS. O HTTPS
 (`HTTPS_KEYSTORE_PATH`) é para **produção**, com um certificado real. Para testar o HTTPS
-mesmo assim, use `scripts/gerar-certificado-https.sh certs`, que cria `certs/https.p12`.
+mesmo assim, aponte `HTTPS_KEYSTORE_PATH` para o `certs/https.p12`. O canal TCP do SiCA
+usa TLS sempre, com variáveis próprias (`SICA_TLS_*`).
 
 ---
 
@@ -428,6 +444,11 @@ retornam `400`; arquivos acima do limite retornam `413`.
 | `SICA_SERVER_FILES_DIR` | `server-files` | Onde o PDF final é publicado para o SiCA (`none` desativa) |
 | `MAX_PDF_BYTES` | `20971520` (20 MB) | Tamanho máximo do PDF |
 | `TOKEN_VALIDADE_DIAS` | `7` | Validade do link de assinatura |
+| `SICA_TLS_CA` | `certs/ac-teste.crt` | AC em que cliente e servidor TCP confiam (valida o servidor e, no mTLS, o cliente) |
+| `SICA_TLS_KEYSTORE_PATH` | `certs/https.p12` | Certificado TLS do servidor TCP (se ausente, usa `HTTPS_KEYSTORE_PATH`) |
+| `SICA_TLS_KEYSTORE_PASSWORD` | — | Senha do certificado do servidor TCP (obrigatória para o servidor TCP subir) |
+| `SICA_CLIENT_KEYSTORE_PATH` | `certs/cliente.p12` | Certificado de cliente apresentado ao servidor TCP (mTLS) |
+| `SICA_CLIENT_KEYSTORE_PASSWORD` | — | Senha do certificado de cliente (obrigatória para o gateway e a CLI) |
 
 > **Resend:** sem domínio verificado, o Resend só entrega e-mails ao endereço da
 > própria conta. Para enviar a outras pessoas é preciso verificar um domínio.
@@ -538,8 +559,21 @@ Erros seguem o formato `{"erro": "mensagem"}`, com códigos HTTP 400, 401, 404,
 - **Verificação pública:** o envio de PDF em `/verify` tem limite de tamanho,
   validação do tipo de arquivo, CSP restritiva e `Cache-Control: no-store`.
   Não comprova a cadeia de confiança dos certificados nem a identidade pessoal.
-- **Limite conhecido:** o protocolo TCP do SiCA (porta 5050) não tem autenticação nem TLS.
-  Mantenha-o em rede interna e **não o exponha à internet**.
+- **Canal TCP do SiCA com TLS e mTLS** (classe `sica.common.Tls`, TLS 1.3 e 1.2):
+  - o **servidor** apresenta o `https.p12` e não sobe sem ele (não há modo texto puro);
+  - o **cliente** (CLI e gateway) confia **apenas** na AC de `SICA_TLS_CA` e confere o nome do
+    servidor no certificado;
+  - **mTLS:** o servidor exige que o cliente apresente um certificado emitido pela mesma AC
+    (`setNeedClientAuth(true)`). Sem ele, a conexão cai no handshake, antes de qualquer
+    `LIST`, `UPLOAD` ou `DOWNLOAD`. Funciona como um crachá;
+  - o protocolo (`LIST`, `UPLOAD`, `DOWNLOAD`, `SAIR`) não mudou: o TLS fica por baixo;
+  - testado em `TlsTest`: conversa cifrada, AC desconhecida recusada, nome de host diferente
+    recusado, texto puro sem resposta útil, cliente sem certificado e cliente de outra AC
+    recusados.
+- **Limite conhecido:** o mTLS identifica a **máquina ou aplicação**, não a pessoa. Quem tiver o
+  `cliente.p12` e a senha entra, então proteja o arquivo. Não há revogação individual (para
+  cortar um cliente, troque a AC). Mantenha a porta 5050 em rede interna e **não a exponha à
+  internet**.
 - Comparação da chave de administrador em tempo constante.
 
 ---
@@ -579,9 +613,11 @@ angel-signature/
 ├── pom.xml
 ├── Dockerfile                           # imagem única (servidor TCP e gateway)
 ├── docker-compose.yml                   # ambiente local: gateway + SiCA TCP + Mailpit
-├── docker/entrypoint.sh                 # gera o certificado de teste e inicia o Java
+├── docker/entrypoint.sh                 # gera os certificados de teste e inicia o Java
+├── scripts/iniciar.sh                   # sobe tudo sem Docker (cria .env e certificados na 1ª vez)
 ├── scripts/gerar-certificado-teste.sh   # AC de teste + certificado do serviço
-├── scripts/gerar-certificado-https.sh   # certificado TLS do servidor web
+├── scripts/gerar-certificado-https.sh   # certificado TLS do servidor (TCP e, em produção, web)
+├── scripts/gerar-certificado-cliente.sh # certificado de cliente (mTLS)
 ├── .env.example                         # modelo das variáveis de ambiente (o .env não é versionado)
 ├── docs/
 │   ├── PLANO-ASSINATURA.md              # plano e decisões de implementação
@@ -599,7 +635,7 @@ angel-signature/
 │   │   └── web/         rotas HTTP do emissor, signatário e verificação
 │   ├── server/          servidor TCP do SiCA
 │   ├── client/          cliente CLI do SiCA
-│   ├── common/          protocolo TCP
+│   ├── common/          protocolo TCP e TLS/mTLS (Tls)
 │   └── web/             GatewayWeb (HTTP), PainelWeb (painel), ServidorHttp (TLS)
 ├── src/main/resources/painel/           # painel do emissor, logo e /termos (HTML/CSS/JS)
 ├── src/main/resources/assinatura-web/   # página do signatário (HTML/CSS/JS)
@@ -623,8 +659,13 @@ angel-signature/
 | Termos de Privacidade e Uso (`/termos`) | ✅ Publicado — falta revisão jurídica e definir o contato do encarregado |
 | Rotas do SiCA protegidas por chave | ✅ Concluída |
 | 5. Verificação pública (`GET`/`POST /verify`) e página de consulta | ✅ Implementada — 18 testes novos |
-| TLS no TCP do SiCA (opcional) | ⏳ Pendente |
+| TLS no canal TCP do SiCA (cliente de linha de comando, gateway e servidor) | ✅ Concluída |
+| mTLS no canal TCP (servidor exige certificado do cliente) | ✅ Concluída |
 | 6. Expiração e cancelamento de envelopes | ⏳ Pendente |
+
+Melhoria futura de autenticação: **vários usuários emissores com login e JWT**, no lugar da
+chave única `ADMIN_KEY`, com papéis (admin e comum) e registro de quem enviou cada documento.
+Hoje há um único funcionário na empresa, então a chave única basta.
 
 Ideias para o futuro: código OTP além do link, ordem de assinatura, marcação visual dos
 campos de assinatura no PDF, webhooks, exclusão/retenção de dados, OCR para PDFs
@@ -693,7 +734,8 @@ mvn clean package
 # Servidor TCP (no macOS a porta 5000 costuma estar ocupada pelo AirPlay; use 5050)
 mvn exec:java -Dexec.mainClass=sica.server.Servidor -Dexec.args="5050"
 
-# Cliente de linha de comando (outro terminal)
+# Cliente de linha de comando (outro terminal; precisa do certificado de cliente, mTLS)
+source .env
 mvn exec:java -Dexec.mainClass=sica.client.Cliente -Dexec.args="localhost 5050"
 
 # Interface web (outro terminal): http://localhost:8080 (aba Compartilhamento; pede a ADMIN_KEY)

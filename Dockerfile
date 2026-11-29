@@ -23,7 +23,7 @@ RUN --mount=type=cache,target=/root/.m2 \
 # ---------- Etapa 2: imagem final, so com o Java de execucao ----------
 FROM eclipse-temurin:17-jre-noble
 
-# openssl: gera o certificado de TESTE do selo na primeira execucao.
+# openssl: gera os certificados de TESTE (selo, TLS e mTLS) na primeira execucao.
 # fonts-dejavu-core: fontes para o Java desenhar imagens sem interface grafica.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends openssl fonts-dejavu-core \
@@ -35,12 +35,13 @@ WORKDIR /app
 
 COPY --from=build /build/target/angel-signature-*.jar /app/app.jar
 COPY --from=build /build/target/lib /app/lib
-COPY scripts/gerar-certificado-teste.sh /app/scripts/
+COPY scripts/gerar-certificado-teste.sh scripts/gerar-certificado-https.sh \
+     scripts/gerar-certificado-cliente.sh /app/scripts/
 COPY docker/entrypoint.sh /app/entrypoint.sh
 
 # Pastas de dados (viram volumes no docker-compose.yml).
 RUN mkdir -p data storage server-files certs \
- && chmod 755 /app/entrypoint.sh /app/scripts/gerar-certificado-teste.sh \
+ && chmod 755 /app/entrypoint.sh /app/scripts/*.sh \
  && chown -R angel:angel /app
 
 USER angel

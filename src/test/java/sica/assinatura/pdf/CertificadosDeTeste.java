@@ -104,6 +104,41 @@ public final class CertificadosDeTeste {
         return arquivo;
     }
 
+    /**
+     * Grava um certificado de cliente (mTLS, EKU clientAuth) em um .p12. Se
+     * {@code emissor} for nulo, usa a AC de teste; senao o certificado e emitido
+     * pelo par informado (para simular uma AC desconhecida).
+     */
+    public static Path gravarP12Cliente(Path pasta, String nome, KeyPair emissor) throws Exception {
+        KeyPairGenerator g = KeyPairGenerator.getInstance("RSA");
+        g.initialize(2048);
+        KeyPair par = g.generateKeyPair();
+        KeyPair quemAssina = emissor == null ? CHAVE_AC : emissor;
+        X500Name nomeEmissor = emissor == null
+                ? X500Name.getInstance(AC.getSubjectX500Principal().getEncoded())
+                : new X500Name("CN=AC Desconhecida, O=Intrusa");
+        Instant agora = Instant.now();
+        JcaX509v3CertificateBuilder b = new JcaX509v3CertificateBuilder(nomeEmissor,
+                BigInteger.valueOf(20), Date.from(agora.minus(Duration.ofDays(1))),
+                Date.from(agora.plus(Duration.ofDays(30))),
+                new X500Name("CN=" + nome + ", O=Angel Signature (TESTE)"), par.getPublic());
+        b.addExtension(Extension.basicConstraints, true, new BasicConstraints(false));
+        b.addExtension(Extension.keyUsage, true, new KeyUsage(KeyUsage.digitalSignature));
+        b.addExtension(Extension.extendedKeyUsage, false,
+                new ExtendedKeyUsage(KeyPurposeId.id_kp_clientAuth));
+        X509Certificate cert = new JcaX509CertificateConverter().getCertificate(
+                b.build(new JcaContentSignerBuilder("SHA256withRSA").build(quemAssina.getPrivate())));
+
+        KeyStore ks = KeyStore.getInstance("PKCS12");
+        ks.load(null, null);
+        ks.setKeyEntry("cliente", par.getPrivate(), SENHA.toCharArray(), new Certificate[] {cert});
+        Path arquivo = pasta.resolve(nome + ".p12");
+        try (OutputStream out = Files.newOutputStream(arquivo)) {
+            ks.store(out, SENHA.toCharArray());
+        }
+        return arquivo;
+    }
+
     /** Contexto TLS de cliente que confia apenas na AC de teste. */
     public static javax.net.ssl.SSLContext clienteConfiandoNaAc() throws Exception {
         KeyStore confiaveis = KeyStore.getInstance("PKCS12");
