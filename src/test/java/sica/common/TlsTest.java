@@ -31,12 +31,14 @@ class TlsTest {
 
     ServerSocket servidor;
     Path acConfiavel;
+    Path clienteValido;
 
     @BeforeEach
     void subirServidor() throws Exception {
         Path p12 = CertificadosDeTeste.gravarP12Https(pasta);
         acConfiavel = gravarPem(pasta.resolve("ac.crt"), CertificadosDeTeste.AC);
-        servidor = Tls.criarServidor(0, p12, CertificadosDeTeste.SENHA);
+        servidor = Tls.criarServidor(0, p12, CertificadosDeTeste.SENHA, acConfiavel);
+        clienteValido = CertificadosDeTeste.gravarP12Cliente(pasta, "cliente", null);
 
         // Servidor de eco: le uma string UTF e devolve "eco:" + string.
         Thread t = new Thread(() -> {
@@ -62,7 +64,7 @@ class TlsTest {
 
     @Test
     void clienteConfiavelConversaPorTlsModerno() throws Exception {
-        try (Socket s = Tls.conectar("localhost", servidor.getLocalPort(), acConfiavel)) {
+        try (Socket s = conectarComCliente("localhost", acConfiavel)) {
             String protocolo = ((SSLSocket) s).getSession().getProtocol();
             assertTrue(protocolo.equals("TLSv1.3") || protocolo.equals("TLSv1.2"), protocolo);
 
@@ -79,14 +81,16 @@ class TlsTest {
         // Confia numa AC diferente da que emitiu o certificado do servidor.
         Path outraAc = gravarPem(pasta.resolve("outra.crt"), CertificadosDeTeste.TSA);
         assertThrows(IOException.class,
-                () -> Tls.conectar("localhost", servidor.getLocalPort(), outraAc));
+                () -> Tls.conectar("localhost", servidor.getLocalPort(), outraAc,
+                        clienteValido, CertificadosDeTeste.SENHA));
     }
 
     @Test
     void clienteRecusaNomeDeHostDiferenteDoCertificado() {
         // O certificado vale para localhost/127.0.0.1, nao para este nome.
         assertThrows(IOException.class,
-                () -> Tls.conectar("127.0.0.2", servidor.getLocalPort(), acConfiavel));
+                () -> Tls.conectar("127.0.0.2", servidor.getLocalPort(), acConfiavel,
+                        clienteValido, CertificadosDeTeste.SENHA));
     }
 
     @Test
@@ -106,6 +110,41 @@ class TlsTest {
             }
             assertTrue(resposta == null || !resposta.equals("eco:oi"));
         }
+    }
+
+    @Test
+    void servidorRecusaClienteSemCertificado() {
+        // Sem identidade, o handshake do mTLS falha (no connect ou na primeira leitura).
+        assertThrows(IOException.class, () -> {
+            try (Socket s = Tls.conectar("localhost", servidor.getLocalPort(), acConfiavel)) {
+                DataOutputStream out = new DataOutputStream(s.getOutputStream());
+                DataInputStream in = new DataInputStream(s.getInputStream());
+                out.writeUTF("oi");
+                out.flush();
+                in.readUTF();
+            }
+        });
+    }
+
+    @Test
+    void servidorRecusaClienteDeOutraAc() throws Exception {
+        Path intruso = CertificadosDeTeste.gravarP12Cliente(pasta, "intruso",
+                CertificadosDeTeste.CHAVE_TSA);
+        assertThrows(IOException.class, () -> {
+            try (Socket s = Tls.conectar("localhost", servidor.getLocalPort(), acConfiavel,
+                    intruso, CertificadosDeTeste.SENHA)) {
+                DataOutputStream out = new DataOutputStream(s.getOutputStream());
+                DataInputStream in = new DataInputStream(s.getInputStream());
+                out.writeUTF("oi");
+                out.flush();
+                in.readUTF();
+            }
+        });
+    }
+
+    private Socket conectarComCliente(String host, Path ac) throws IOException {
+        return Tls.conectar(host, servidor.getLocalPort(), ac, clienteValido,
+                CertificadosDeTeste.SENHA);
     }
 
     private static Path gravarPem(Path destino, X509Certificate cert) throws Exception {

@@ -116,6 +116,7 @@ quem diz ser. É o cadeado que você vê no navegador.
 | Servidor com certificado de uma autoridade desconhecida | Cliente **recusa** a conexão |
 | Servidor com nome diferente do certificado (possível impostor) | Cliente **recusa** a conexão |
 | Conexão sem cifra (texto puro) no servidor de arquivos | **Não funciona** |
+| Cliente **sem certificado** (ou com certificado de outra autoridade) tentando usar o servidor de arquivos | Servidor **recusa** a conexão (mTLS) |
 | Versões antigas e inseguras do protocolo (TLS 1.1 ou menor) | **Recusadas** |
 
 **Por que o navegador avisa "conexão não segura"?** Porque o certificado do projeto foi
@@ -123,10 +124,11 @@ emitido por uma **autoridade de teste**, criada por nós, e o navegador não a c
 cifra funciona normalmente. Para uso real, basta um certificado de uma autoridade pública
 reconhecida. Para a demonstração, aceite o aviso ou importe `certs/ac-teste.crt`.
 
-> O que o TLS **não** faz: ele não identifica *quem é o usuário* do servidor de arquivos.
-> Hoje o acesso ao painel exige a chave de administrador, mas quem chega direto à porta TCP
-> e confia na autoridade pode listar e baixar arquivos. Por isso a porta não deve ser exposta
-> na internet. Detalhes em [Segurança em detalhe](#segurança-em-detalhe).
+> **mTLS (autenticação mútua):** além de o cliente conferir o servidor, o servidor de arquivos
+> **exige um certificado do cliente**, emitido pela mesma autoridade. É como um crachá: sem
+> ele, a conexão cai antes de qualquer comando. O certificado identifica a **máquina ou
+> aplicação** (o gateway e o cliente de linha de comando), não a pessoa. Mesmo assim, a porta
+> TCP não deve ser exposta na internet. Detalhes em [Segurança em detalhe](#segurança-em-detalhe).
 
 ---
 
@@ -269,9 +271,15 @@ encarregado de dados (marcador em `src/main/resources/painel/termos.html`).
 | Rotas do SiCA protegidas por chave | ✅ Concluída |
 | 5. Verificação pública (`POST /verify`) e página de consulta | ⏳ Pendente — o verificador já existe; falta expor a rota e a página |
 | TLS no canal TCP do SiCA (cliente de linha de comando, gateway e servidor) | ✅ Concluída |
+| mTLS no canal TCP (servidor exige certificado do cliente) | ✅ Concluída |
 | Script único de inicialização (`scripts/iniciar.sh`) | ✅ Concluída |
 | Roteiro de entrevista com a empresa (`docs/ROTEIRO-ENTREVISTA-ANGEL.md`) | ✅ Pronto — falta aplicar |
 | 6. Expiração, cancelamento e acabamento | ⏳ Pendente |
+
+Melhorias futuras de autenticação:
+- **Vários usuários emissores com login e JWT**, no lugar da chave única `ADMIN_KEY`, com
+  papéis (admin e comum) e registro de quem enviou cada documento. Hoje há um único
+  funcionário na empresa, então a chave única basta.
 
 Ideias para o futuro: código OTP além do link, ordem de assinatura, marcação visual dos
 campos de assinatura no PDF, webhooks, exclusão/retenção de dados, OCR para PDFs
@@ -398,13 +406,16 @@ mvn clean package
 ```bash
 scripts/gerar-certificado-teste.sh certs     # AC de teste + certificado do selo PAdES
 scripts/gerar-certificado-https.sh certs     # certificado HTTPS do servidor (emitido pela mesma AC)
+scripts/gerar-certificado-cliente.sh certs   # certificado de cliente (mTLS) do gateway e da CLI
 ```
 
 Os scripts pedem uma senha e criam, em `certs/`:
 
 - `ac-teste.crt`: AC de teste (pública);
 - `servico.p12`: certificado do serviço, usado no selo dos PDFs;
-- `https.p12`: certificado TLS do servidor (`localhost`, `127.0.0.1`).
+- `https.p12`: certificado TLS do servidor (`localhost`, `127.0.0.1`);
+- `cliente.p12`: certificado de cliente (mTLS), exigido para falar com o servidor de arquivos.
+  Para outra máquina, gere um com outro nome: `scripts/gerar-certificado-cliente.sh certs "" maquina2`.
 
 Para abrir o link pelo celular na mesma rede, passe o IP da máquina:
 `scripts/gerar-certificado-https.sh certs "" 192.168.0.10`.
@@ -502,17 +513,23 @@ curl --cacert certs/ac-teste.crt -H "X-Admin-Key: $ADMIN_KEY" -o final.pdf \
 - **TLS com `SSLServerSocket` e `SSLSocket`** (classe `sica.common.Tls`), TLS 1.3 e 1.2.
 - **Servidor:** carrega o `https.p12` (`HTTPS_KEYSTORE_PATH` e `HTTPS_KEYSTORE_PASSWORD`).
   **Não sobe sem ele**: o TLS é obrigatório, não há modo texto puro.
-- **Cliente** (CLI e gateway): confia **apenas** na AC indicada em `SICA_TLS_CA`
-  (padrão `certs/ac-teste.crt`) e ativa a **verificação do nome do servidor**
+- **mTLS:** o servidor também confia **apenas** na AC de `SICA_TLS_CA` e usa
+  `setNeedClientAuth(true)`: cliente sem certificado dessa AC (com `clientAuth`) é recusado no
+  handshake. É obrigatório, sem modo opcional.
+- **Cliente** (CLI e gateway): apresenta o certificado de `SICA_CLIENT_KEYSTORE_PATH`
+  (padrão `certs/cliente.p12`, senha em `SICA_CLIENT_KEYSTORE_PASSWORD`), confia **apenas** na AC
+  indicada em `SICA_TLS_CA` (padrão `certs/ac-teste.crt`) e ativa a **verificação do nome do servidor**
   (`endpointIdentificationAlgorithm=HTTPS`). O handshake é feito na conexão, então a
   falha aparece logo, e não no meio de uma operação.
 - O protocolo do SiCA (`LIST`, `UPLOAD`, `DOWNLOAD`, `SAIR`) **não mudou**: o TLS fica por
   baixo dos streams.
 - Testes em `TlsTest`: conversa cifrada em TLS 1.2/1.3, AC desconhecida recusada, nome de
-  host diferente recusado e conexão em texto puro sem resposta útil.
-- **Limite conhecido:** o protocolo TCP não tem **autenticação de usuário**. Quem confia na
-  AC e alcança a porta pode listar e baixar arquivos. Não exponha a porta à internet. Uma
-  evolução possível é exigir certificado do cliente (mTLS) ou um token no protocolo.
+  host diferente recusado, conexão em texto puro sem resposta útil, cliente sem certificado
+  recusado e cliente com certificado de outra AC recusado.
+- **Limite conhecido:** o mTLS identifica a **máquina/aplicação**, não a pessoa. Quem tiver o
+  `cliente.p12` e a senha entra, então proteja o arquivo (`certs/` está no `.gitignore`).
+  Não há revogação individual: para cortar um cliente, troque a AC. Não exponha a porta à
+  internet. Login por usuário (JWT) está nas melhorias futuras.
 
 ### Aplicação
 
@@ -668,6 +685,7 @@ angel-signature/
 ├── scripts/iniciar.sh                   # sobe tudo (cria .env e certificados na 1ª vez)
 ├── scripts/gerar-certificado-teste.sh   # AC de teste + certificado do serviço
 ├── scripts/gerar-certificado-https.sh   # certificado TLS do servidor web
+├── scripts/gerar-certificado-cliente.sh # certificado de cliente (mTLS)
 ├── .env.example                         # modelo das variáveis de ambiente (o .env não é versionado)
 ├── docs/
 │   ├── PLANO-ASSINATURA.md              # plano e decisões de implementação
@@ -711,7 +729,8 @@ você precisa conhecer:
 | `RESEND_API_KEY` | Só se `EMAIL_PROVIDER=resend` | Crie uma conta em [resend.com](https://resend.com) → *API Keys* |
 | `EMAIL_FROM` | Remetente dos e-mails | Com o Resend sem domínio próprio, mantenha o padrão |
 | `BASE_URL` | Endereço que aparece nos links dos e-mails | `https://localhost:8080` se abrir o link no mesmo computador |
-| `SICA_TLS_CA` | AC em que o cliente TCP confia | Já vem com `certs/ac-teste.crt` |
+| `SICA_TLS_CA` | AC em que o cliente e o servidor TCP confiam | Já vem com `certs/ac-teste.crt` |
+| `SICA_CLIENT_KEYSTORE_PASSWORD` | Senha do `certs/cliente.p12` (mTLS) | Escolha uma. É a mesma usada ao gerar o certificado |
 
 Regras que evitam os problemas mais comuns:
 
@@ -742,7 +761,9 @@ Regras que evitam os problemas mais comuns:
 | `RESEND_API_KEY` | — | Chave do Resend (obrigatória com `EMAIL_PROVIDER=resend`) |
 | `EMAIL_FROM` | `Angel Signature <onboarding@resend.dev>` | Remetente |
 | `SICA_DB_PATH` | `data/assinatura.db` | Banco SQLite |
-| `SICA_TLS_CA` | `certs/ac-teste.crt` | AC em que o cliente TCP (CLI e gateway) confia para validar o servidor |
+| `SICA_TLS_CA` | `certs/ac-teste.crt` | AC em que o cliente (CLI e gateway) confia para validar o servidor, e em que o servidor confia para validar o cliente (mTLS) |
+| `SICA_CLIENT_KEYSTORE_PATH` | `certs/cliente.p12` | Certificado de cliente apresentado ao servidor TCP (mTLS) |
+| `SICA_CLIENT_KEYSTORE_PASSWORD` | — | Senha do certificado de cliente (obrigatória) |
 | `SICA_STORAGE_DIR` | `storage` | PDFs originais e finais |
 | `SICA_SERVER_FILES_DIR` | `server-files` | Onde o PDF final é publicado para o SiCA (`none` desativa) |
 | `MAX_PDF_BYTES` | `20971520` (20 MB) | Tamanho máximo do PDF |

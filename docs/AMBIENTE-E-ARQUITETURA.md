@@ -113,6 +113,8 @@ export SIGNING_CERT_PATH="certs/servico.p12"
 export SIGNING_CERT_PASSWORD="<senha>"
 export HTTPS_KEYSTORE_PATH="certs/https.p12"
 export HTTPS_KEYSTORE_PASSWORD="<senha>"
+export SICA_CLIENT_KEYSTORE_PATH="certs/cliente.p12"   # mTLS
+export SICA_CLIENT_KEYSTORE_PASSWORD="<senha>"
 export BASE_URL="https://localhost:8080"
 ```
 
@@ -136,7 +138,7 @@ export RESEND_API_KEY="re_..."            # destinatário = e-mail da conta
 | Pasta/arquivo | Conteúdo | No git? |
 |---|---|---|
 | `.env` | Segredos locais | Não (`.gitignore`) |
-| `certs/` | AC de teste, `servico.p12`, `https.p12` | Não |
+| `certs/` | AC de teste, `servico.p12`, `https.p12`, `cliente.p12` | Não |
 | `data/` | Banco SQLite (`.db`, `-wal`, `-shm`) | Não |
 | `storage/` | PDFs originais e finais por envelope | Não |
 | `server-files/` | Arquivos do SiCA e **PDFs finais assinados** publicados | Não neste clone (excluído em `.git/info/exclude`, não no `.gitignore` do repositório) |

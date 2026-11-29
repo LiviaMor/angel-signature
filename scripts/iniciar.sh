@@ -41,6 +41,7 @@ if [ ! -f .env ]; then
   definir ADMIN_KEY "$(openssl rand -hex 16)"
   definir SIGNING_CERT_PASSWORD "$SENHA"
   definir HTTPS_KEYSTORE_PASSWORD "$SENHA"
+  definir SICA_CLIENT_KEYSTORE_PASSWORD "$(openssl rand -hex 12)"
   echo "Criei o .env com ADMIN_KEY e senhas geradas."
 fi
 
@@ -51,6 +52,15 @@ source .env
   || erro "Defina ADMIN_KEY no .env (e a chave de acesso ao painel)."
 [ -n "${SIGNING_CERT_PASSWORD:-}" ] || erro "Defina SIGNING_CERT_PASSWORD no .env."
 [ -n "${HTTPS_KEYSTORE_PASSWORD:-}" ] || erro "Defina HTTPS_KEYSTORE_PASSWORD no .env."
+if [ -z "${SICA_CLIENT_KEYSTORE_PASSWORD:-}" ]; then
+  # .env criado antes do mTLS: acrescenta a variavel com senha gerada.
+  SICA_CLIENT_KEYSTORE_PASSWORD="$(openssl rand -hex 12)"
+  grep -q '^export SICA_CLIENT_KEYSTORE_PASSWORD=' .env \
+    && definir SICA_CLIENT_KEYSTORE_PASSWORD "$SICA_CLIENT_KEYSTORE_PASSWORD" \
+    || printf 'export SICA_CLIENT_KEYSTORE_PATH="certs/cliente.p12"\nexport SICA_CLIENT_KEYSTORE_PASSWORD="%s"\n' \
+         "$SICA_CLIENT_KEYSTORE_PASSWORD" >> .env
+  export SICA_CLIENT_KEYSTORE_PASSWORD
+fi
 
 # --- 2. Certificados ---------------------------------------------------------
 if [ ! -f certs/servico.p12 ] || [ ! -f certs/ac-teste.crt ]; then
@@ -60,6 +70,11 @@ fi
 if [ ! -f certs/https.p12 ]; then
   echo "Gerando certificado HTTPS/TLS..."
   scripts/gerar-certificado-https.sh certs "$HTTPS_KEYSTORE_PASSWORD" >/dev/null
+fi
+
+if [ ! -f certs/cliente.p12 ]; then
+  echo "Gerando certificado de cliente (mTLS)..."
+  scripts/gerar-certificado-cliente.sh certs "$SICA_CLIENT_KEYSTORE_PASSWORD" cliente >/dev/null
 fi
 
 # --- 3. Compilar -------------------------------------------------------------
