@@ -120,14 +120,21 @@ function mensagem(elemento, texto, tipo = '') {
 
 /* ----- Entrada / saída ----- */
 
+const PAPEIS = { ADMIN: 'Administrador', EMISSOR: 'Emissor' };
+let usuarioAtual = null;
+
 function entrar(usuario) {
-  $('#usuario-atual').textContent = usuario ? usuario.login : '';
-  $('#usuario-atual').hidden = !usuario;
+  usuarioAtual = usuario || null;
+  const login = usuario ? usuario.login : '';
+  $('#menu-avatar').textContent = login.slice(0, 1).toUpperCase();
+  $('#menu-nome').textContent = login;
+  $('#menu-login').textContent = login;
+  $('#menu-papel').textContent = usuario ? (PAPEIS[usuario.papel] || usuario.papel) : '';
+  $('#menu-usuario').hidden = !usuario;
   $('#topo').hidden = false;
   $('#login').hidden = true;
   $('#app').hidden = false;
   $('#abas').hidden = false;
-  $('#sair').hidden = false;
   mostrarAba('arquivos');
   carregarArquivos();
   carregarEnvelopes();
@@ -137,8 +144,9 @@ function telaDeEntrada(aviso) {
   $('#topo').hidden = true;
   $('#app').hidden = true;
   $('#abas').hidden = true;
-  $('#sair').hidden = true;
-  $('#usuario-atual').hidden = true;
+  fecharMenu();
+  $('#menu-usuario').hidden = true;
+  usuarioAtual = null;
   $('#login').hidden = false;
   $('#login-senha').value = '';
   mensagem($('#erro-login'), aviso || '', 'erro');
@@ -179,6 +187,47 @@ $('#form-login').addEventListener('submit', async (e) => {
   }
 });
 $('#sair').addEventListener('click', () => sair());
+
+/* ----- Menu do usuário ----- */
+
+function abrirMenu() {
+  $('#menu-lista').hidden = false;
+  $('#menu-gatilho').setAttribute('aria-expanded', 'true');
+  const primeiro = $('#menu-lista .menu-item:not([disabled])');
+  if (primeiro) primeiro.focus();
+}
+function fecharMenu(devolverFoco = false) {
+  $('#menu-lista').hidden = true;
+  $('#menu-gatilho').setAttribute('aria-expanded', 'false');
+  if (devolverFoco) $('#menu-gatilho').focus();
+}
+$('#menu-gatilho').addEventListener('click', () => {
+  if ($('#menu-lista').hidden) abrirMenu(); else fecharMenu();
+});
+document.addEventListener('click', (e) => {
+  if (!$('#menu-lista').hidden && !$('#menu-usuario').contains(e.target)) fecharMenu();
+});
+$('#menu-lista').addEventListener('keydown', (e) => {
+  const itens = [...$('#menu-lista').querySelectorAll('.menu-item:not([disabled])')];
+  const i = itens.indexOf(document.activeElement);
+  if (e.key === 'Escape') { e.preventDefault(); fecharMenu(true); }
+  else if (e.key === 'ArrowDown') { e.preventDefault(); itens[(i + 1) % itens.length].focus(); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); itens[(i - 1 + itens.length) % itens.length].focus(); }
+  else if (e.key === 'Tab') fecharMenu();
+});
+
+$('#menu-perfil').addEventListener('click', async () => {
+  fecharMenu();
+  try {
+    const r = await chamar('/auth/me');
+    usuarioAtual = await r.json();
+  } catch { return; /* 401 ja leva para a tela de entrada */ }
+  $('#perfil-login').textContent = usuarioAtual.login;
+  $('#perfil-papel').textContent = PAPEIS[usuarioAtual.papel] || usuarioAtual.papel;
+  $('#perfil-expira').textContent = dataHora(usuarioAtual.expiraEm);
+  $('#perfil').showModal();
+});
+$('#perfil-fechar').addEventListener('click', () => $('#perfil').close());
 
 /* ----- Abas ----- */
 
