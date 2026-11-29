@@ -161,6 +161,16 @@ public final class AutenticacaoServico {
      * for invalido, expirado, revogado ou se a conta foi desativada.
      */
     public Usuario validar(String token) throws SQLException {
+        Autenticado a = sessao(token);
+        return a == null ? null : a.usuario();
+    }
+
+    /** Usuario e validade de uma sessao valida. */
+    public record Autenticado(Usuario usuario, Instant expiraEm) {
+    }
+
+    /** Como {@link #validar}, mas devolve tambem quando a sessao expira. */
+    public Autenticado sessao(String token) throws SQLException {
         TokenSessao.Sessao s = tokens.validar(token);
         if (s == null) {
             return null;
@@ -170,7 +180,7 @@ public final class AutenticacaoServico {
                 return null;
             }
             Usuario u = UsuarioRepositorio.porId(c, s.usuarioId());
-            return u == null || !u.ativo() ? null : u;
+            return u == null || !u.ativo() ? null : new Autenticado(u, s.expiraEm());
         }
     }
 

@@ -126,14 +126,15 @@ public final class AutenticacaoApi {
         Http.json(ex, 200, Json.objeto("ok", "true"));
     }
 
-    private void eu(HttpExchange ex) throws IOException {
+    private void eu(HttpExchange ex) throws IOException, SQLException {
         Http.exigirMetodo(ex, "GET");
-        Usuario u = autenticar(ex);
-        if (u == null) {
+        AutenticacaoServico.Autenticado a = servico.sessao(lerCookie(ex));
+        if (a == null) {
             Http.erro(ex, 401, "Sessao ausente ou expirada.");
             return;
         }
-        Http.json(ex, 200, usuarioJson(u.login(), u.papel(), null));
+        Http.json(ex, 200, usuarioJson(a.usuario().login(), a.usuario().papel(),
+                a.expiraEm().toString()));
     }
 
     private static String usuarioJson(String login, String papel, String expiraEm) {

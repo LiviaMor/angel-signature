@@ -228,7 +228,8 @@ Estados do signatário: `PENDING → VIEWED → SIGNED` (ou `DECLINED`).
 | Banco de dados | SQLite (`sqlite-jdbc` 3.54.1.0) |
 | Carimbo de tempo | [FreeTSA.org](https://freetsa.org) (RFC 3161) |
 | E-mail | Console, SMTP local com [Mailpit](https://mailpit.axllent.org) (desenvolvimento) ou [Resend](https://resend.com) (API HTTP) |
-| Ambiente local | Docker + Docker Compose (`Dockerfile`, `docker-compose.yml`) |
+| Ambiente local | `scripts/iniciar.sh` ou Docker + Docker Compose (opcional) |
+| Programa instalável | `jpackage` (JDK 17), com Java embutido |
 | Certificado de teste | OpenSSL (`scripts/gerar-certificado-teste.sh`) |
 | Testes | JUnit 6 |
 | Frontend (painel, signatário e verificação pública) | HTML + CSS + JavaScript puro, sem frameworks, visual no estilo shadcn/ui |
@@ -237,8 +238,9 @@ Estados do signatário: `PENDING → VIEWED → SIGNED` (ou `DECLINED`).
 
 ## Como executar
 
-Há duas formas de rodar o projeto: **com Docker** (recomendada, um único comando) ou
-**sem Docker** (Java e Maven instalados na máquina). Não rode as duas ao mesmo tempo,
+Há três formas de rodar o projeto: **com Docker** (opção A), **sem Docker**, com Java e
+Maven na máquina (opção B, `scripts/iniciar.sh`), ou como **programa instalável** (opção C,
+para entregar à empresa). O Docker é opcional. Não rode as duas ao mesmo tempo,
 porque elas usam as mesmas portas.
 
 ### Os dois links que você vai usar
@@ -259,7 +261,7 @@ Docker; sem Docker, veja a opção B abaixo.
 
 ---
 
-### Opção A: com Docker (recomendado)
+### Opção A: com Docker (opcional)
 
 **Pré-requisito:** [Docker Desktop](https://www.docker.com/products/docker-desktop/)
 instalado e **aberto**.
@@ -401,9 +403,32 @@ usa TLS sempre, com variáveis próprias (`SICA_TLS_*`).
 
 ---
 
+### Opção C: programa instalável (Mac, Windows e Linux)
+
+Para entregar à empresa: um programa comum, com o **Java embutido** (sem Java, Maven,
+OpenSSL nem Docker na máquina de quem usa). Ele é gerado pelo `jpackage` do JDK, que só
+cria o instalador do sistema em que roda:
+
+| Sistema | Comando (na pasta do projeto) | Resultado em `target/executavel/` |
+|---|---|---|
+| macOS | `scripts/gerar-executavel.sh` | `AngelSignature-1.0.0.dmg` (ou `app-image`, `pkg`) |
+| Linux | `scripts/gerar-executavel.sh deb` | pacote `.deb` (ou `app-image`, `rpm`) |
+| Windows | `powershell -ExecutionPolicy Bypass -File scripts\gerar-executavel.ps1` | pasta e `.zip` com `AngelSignature.exe` (ou `-Tipo exe`/`msi`, com WiX) |
+
+Para gerar os três de uma vez: aba **Actions** do GitHub, workflow **Executáveis**, botão
+*Run workflow*. Os arquivos ficam em *Artifacts*.
+
+Ao abrir, o programa (`sica.Aplicacao`) faz sozinho o que o `iniciar.sh` faz: cria a pasta
+`~/AngelSignature` com o `config.env` (senhas sorteadas, incluindo a do `admin`), gera os
+certificados de teste **em Java** (BouncyCastle, sem OpenSSL), sobe o servidor de arquivos
+e o gateway num único processo, grava o log em `logs/angel-signature.log` e abre o painel
+em http://localhost:8081. Guia para usuários em [`docs/COMO-FUNCIONA.md`](docs/COMO-FUNCIONA.md).
+
+---
+
 ### Criar e enviar um envelope pela API
 
-Vale para as duas opções. O caminho mais simples é o **painel web** (aba Assinaturas).
+Vale para todas as opções. O caminho mais simples é o **painel web** (aba Assinaturas).
 Pela API, o equivalente é:
 
 ```bash
@@ -696,6 +721,9 @@ angel-signature/
 ├── docker-compose.yml                   # ambiente local: gateway + SiCA TCP + Mailpit
 ├── docker/entrypoint.sh                 # gera os certificados de teste e inicia o Java
 ├── scripts/iniciar.sh                   # sobe tudo sem Docker (cria .env e certificados na 1ª vez)
+├── scripts/gerar-executavel.sh          # programa instalável para macOS e Linux (jpackage)
+├── scripts/gerar-executavel.ps1         # programa instalável para Windows (jpackage)
+├── .github/workflows/executaveis.yml    # gera os três instaladores no GitHub Actions
 ├── scripts/gerar-certificado-teste.sh   # AC de teste + certificado do serviço
 ├── scripts/gerar-certificado-https.sh   # certificado TLS do servidor (TCP e, em produção, web)
 ├── scripts/gerar-certificado-cliente.sh # certificado de cliente (mTLS)
@@ -704,6 +732,7 @@ angel-signature/
 │   ├── PLANO-ASSINATURA.md              # plano e decisões de implementação
 │   ├── AMBIENTE-E-ARQUITETURA.md        # variáveis de ambiente e padrão de arquitetura
 │   ├── ESTADO-ATUAL.md                  # como o projeto está hoje × escopo (entrevista e plano)
+│   ├── COMO-FUNCIONA.md                 # guia humanizado: o problema da Angel e como o sistema resolve
 │   └── interface-web.png
 ├── src/main/java/sica/
 │   ├── assinatura/                      # módulo de assinatura eletrônica

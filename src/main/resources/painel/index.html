@@ -20,8 +20,29 @@
         <button type="button" role="tab" class="aba" data-aba="assinaturas" aria-selected="false">Assinaturas</button>
         <button type="button" role="tab" class="aba" data-aba="auditoria" aria-selected="false">Auditoria</button>
       </nav>
-      <span id="usuario-atual" class="sub" hidden></span>
-      <button type="button" id="sair" class="botao ghost sm" hidden>Sair</button>
+      <div id="menu-usuario" class="menu-usuario" hidden>
+        <button type="button" id="menu-gatilho" class="menu-gatilho" aria-haspopup="menu"
+                aria-expanded="false" aria-controls="menu-lista">
+          <span id="menu-avatar" class="avatar" aria-hidden="true"></span>
+          <span id="menu-nome" class="menu-nome"></span>
+          <svg class="kebab" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+            <circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/>
+          </svg>
+          <span class="sr-only">Abrir menu do usuário</span>
+        </button>
+        <div id="menu-lista" class="menu-lista" role="menu" aria-labelledby="menu-gatilho" hidden>
+          <div class="menu-cabecalho">
+            <strong id="menu-login"></strong>
+            <span id="menu-papel"></span>
+          </div>
+          <button type="button" role="menuitem" class="menu-item" id="menu-perfil">Meu perfil</button>
+          <button type="button" role="menuitem" class="menu-item" aria-disabled="true" disabled>
+            Configurações <span class="menu-em-breve">em breve</span>
+          </button>
+          <div class="menu-separador" role="separator"></div>
+          <button type="button" role="menuitem" class="menu-item perigo" id="sair">Sair</button>
+        </div>
+      </div>
     </div>
   </header>
 
@@ -148,6 +169,18 @@
       </section>
     </div>
   </main>
+
+  <dialog id="perfil" class="dialogo" aria-labelledby="t-perfil">
+    <div class="cartao-topo"><h2 id="t-perfil" class="titulo">Meu perfil</h2></div>
+    <dl class="dados cartao-corpo">
+      <dt>Usuário</dt><dd id="perfil-login"></dd>
+      <dt>Papel</dt><dd id="perfil-papel"></dd>
+      <dt>Sessão expira em</dt><dd id="perfil-expira"></dd>
+    </dl>
+    <div class="cartao-corpo dialogo-acoes">
+      <button type="button" id="perfil-fechar" class="botao outline sm">Fechar</button>
+    </div>
+  </dialog>
 
   <footer class="rodape">
     <nav class="rodape-links" aria-label="Links institucionais">

@@ -117,7 +117,7 @@ public final class Configuracao {
 
     /** Atalho que le as variaveis do ambiente real do processo. */
     public static Configuracao doAmbiente() {
-        return new Configuracao(System.getenv());
+        return new Configuracao(sica.common.Ambiente.todos());
     }
 
     public Path caminhoBanco() {

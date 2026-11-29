@@ -105,6 +105,8 @@ class AutenticacaoApiTest {
         HttpResponse<String> me = get(base + "/auth/me", cookie);
         assertEquals(200, me.statusCode());
         assertTrue(me.body().contains("\"login\":\"admin\""), me.body());
+        assertTrue(me.body().contains("\"papel\":\"ADMIN\""), me.body());
+        assertFalse(me.body().contains("\"expiraEm\":null"), "/auth/me informa a validade: " + me.body());
 
         HttpResponse<String> sair = http.send(HttpRequest.newBuilder(URI.create(base + "/auth/logout"))
                 .header("Cookie", cookie).POST(BodyPublishers.noBody()).build(), BodyHandlers.ofString());

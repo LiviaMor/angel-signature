@@ -74,7 +74,7 @@ public final class Tls {
 
     private static String primeiro(String... nomes) {
         for (String nome : nomes) {
-            String valor = System.getenv(nome);
+            String valor = Ambiente.get(nome);
             if (valor != null && !valor.isBlank()) {
                 return valor;
             }
@@ -123,9 +123,9 @@ public final class Tls {
      * apresentando o certificado de cliente de {@code SICA_CLIENT_KEYSTORE_PATH} (mTLS).
      */
     public static Socket conectar(String host, int porta) throws IOException {
-        String caminho = System.getenv("SICA_CLIENT_KEYSTORE_PATH");
+        String caminho = Ambiente.get("SICA_CLIENT_KEYSTORE_PATH");
         Path keystore = Paths.get(caminho == null || caminho.isBlank() ? CLIENTE_PADRAO : caminho);
-        String senha = System.getenv("SICA_CLIENT_KEYSTORE_PASSWORD");
+        String senha = Ambiente.get("SICA_CLIENT_KEYSTORE_PASSWORD");
         if (senha == null || senha.isBlank()) {
             throw new IOException("mTLS obrigatorio: defina SICA_CLIENT_KEYSTORE_PASSWORD "
                     + "(senha do certificado de cliente; rode 'source .env').");
@@ -177,7 +177,7 @@ public final class Tls {
     }
 
     private static Path caAmbiente() {
-        String ca = System.getenv("SICA_TLS_CA");
+        String ca = Ambiente.get("SICA_TLS_CA");
         return Paths.get(ca == null || ca.isBlank() ? CA_PADRAO : ca);
     }
 
