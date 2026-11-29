@@ -51,8 +51,22 @@ ou mais pessoas assinarem pelo navegador, sem instalar nada e sem criar conta:
    **carimbo de tempo** (RFC 3161).
 4. O PDF final é enviado por e-mail a todos e publicado no servidor de arquivos
    do SiCA, onde pode ser listado e baixado.
-5. O PDF final pode ser conferido na página pública `/verify`, que verifica
-   o registro do arquivo, seu hash SHA-256 e a integridade do selo digital.
+5. **Qualquer pessoa** pode conferir o PDF final na página **pública** `/verify`, sem
+   login: ela verifica o registro do arquivo, seu hash SHA-256 e a integridade do selo
+   digital.
+
+### O que é público e o que é interno
+
+| Parte | Quem usa | Login? | Onde fica |
+|---|---|---|---|
+| **Painel** (Compartilhamento, Assinaturas, Auditoria) | Funcionário da empresa | **Sim**: usuário e senha | Porta **8081**, só na rede interna |
+| **Página de assinatura** (`/assinar/{token}`) | Signatário | Não: o link único do e-mail é a credencial | Porta **8080**, pública |
+| **Verificação** (`/verify`) | Qualquer pessoa | **Não** | Porta **8080**, pública |
+
+O sistema continua **assinando**: o funcionário cria o documento e envia os convites
+pelo painel (8081), e o signatário assina pelo link (8080). Quem abre só
+`localhost:8080`, sem o link, é levado para a verificação, porque o painel não fica na
+porta pública.
 
 Tudo usa ferramentas **gratuitas**. O certificado digital usado é **de teste
 (autoassinado)**; trocar por um certificado **A1 ICP-Brasil** real é apenas
@@ -87,9 +101,10 @@ na página por `textContent`, e a política CSP bloqueia scripts e estilos inlin
 
 ## Verificação pública
 
-A página `/verify` permite conferir um PDF finalizado pelo Angel Signature **sem
-informar a chave do emissor**. Basta selecionar o PDF e clicar em **Verificar
-documento**. O resultado mostra autenticidade, integridade, registro, título e
+A página `/verify` é **pública**: qualquer pessoa (o signatário, a outra parte do
+contrato, um auditor) confere um PDF finalizado pelo Angel Signature **sem login**. Ela
+fica na porta pública (`http://localhost:8080/verify`) e também é acessível pelo rodapé
+do painel. Basta selecionar o PDF e clicar em **Verificar documento**. O resultado mostra autenticidade, integridade, registro, título e
 identificador do envelope, hash SHA-256 e dados do carimbo de tempo, quando presente.
 
 O servidor calcula o hash do arquivo enviado e o compara com o `sha256Final`
@@ -233,6 +248,11 @@ porque elas usam as mesmas portas.
 | **http://localhost:8081** | **Painel do emissor** (interno): login com usuário e senha |
 | **http://localhost:8080** | **Páginas públicas**: assinatura (link do e-mail) e verificação (`/verify`) |
 | **http://localhost:8025** | **Caixa de entrada dos e-mails (Mailpit)**: para conferir se os convites e o PDF final foram enviados e abrir o link de assinatura |
+
+Se o `.env` tiver `HTTPS_KEYSTORE_PATH` definido, as duas portas usam **HTTPS**: abra
+`https://localhost:8081` e `https://localhost:8080` (o navegador avisa sobre o certificado
+de teste; aceite o aviso ou importe `certs/ac-teste.crt`). Com HTTPS ligado, `http://` não
+responde.
 
 O link dos e-mails só funciona quando o Mailpit está rodando. Ele sobe sozinho com o
 Docker; sem Docker, veja a opção B abaixo.
