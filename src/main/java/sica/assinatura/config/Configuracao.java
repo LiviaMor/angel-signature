@@ -15,7 +15,14 @@ import java.util.Map;
  * <ul>
  *   <li>{@code SICA_DB_PATH} - arquivo do SQLite (padrao {@code data/assinatura.db})</li>
  *   <li>{@code SICA_STORAGE_DIR} - pasta dos PDFs (padrao {@code storage})</li>
- *   <li>{@code ADMIN_KEY} - chave das rotas do emissor (sem padrao)</li>
+ *   <li>{@code ADMIN_USER} - login do primeiro administrador, criado se nao houver
+ *       usuarios (padrao {@code admin})</li>
+ *   <li>{@code ADMIN_PASSWORD} - senha inicial desse administrador (minimo 12
+ *       caracteres); sem ela, uma senha aleatoria e gerada e mostrada uma vez no log</li>
+ *   <li>{@code JWT_SECRET} - segredo HS256 das sessoes (minimo 32 bytes); sem ele, um
+ *       segredo aleatorio e gerado a cada inicio (as sessoes caem ao reiniciar)</li>
+ *   <li>{@code PAINEL_ENDERECO} - endereco do servidor interno (padrao {@code 127.0.0.1})</li>
+ *   <li>{@code SESSAO_MINUTOS} - validade da sessao do emissor (padrao 30, maximo 720)</li>
  *   <li>{@code SIGNING_CERT_PATH} - arquivo .p12 do certificado do servico</li>
  *   <li>{@code SIGNING_CERT_PASSWORD} - senha do .p12</li>
  *   <li>{@code TSA_URL} - servidor de carimbo de tempo RFC 3161
@@ -44,7 +51,11 @@ public final class Configuracao {
 
     private final Path caminhoBanco;
     private final Path diretorioStorage;
-    private final String adminKey;
+    private final String adminUsuario;
+    private final String adminSenhaInicial;
+    private final String jwtSecret;
+    private final int sessaoMinutos;
+    private final String painelEndereco;
     private final String caminhoCertificado;
     private final String senhaCertificado;
     private final String urlTsa;
@@ -64,7 +75,14 @@ public final class Configuracao {
     public Configuracao(Map<String, String> ambiente) {
         this.caminhoBanco = Path.of(valor(ambiente, "SICA_DB_PATH", "data/assinatura.db"));
         this.diretorioStorage = Path.of(valor(ambiente, "SICA_STORAGE_DIR", "storage"));
-        this.adminKey = valor(ambiente, "ADMIN_KEY", null);
+        this.adminUsuario = valor(ambiente, "ADMIN_USER", "admin");
+        this.adminSenhaInicial = valor(ambiente, "ADMIN_PASSWORD", null);
+        this.jwtSecret = valor(ambiente, "JWT_SECRET", null);
+        this.sessaoMinutos = (int) inteiroPositivo(ambiente, "SESSAO_MINUTOS", 30);
+        this.painelEndereco = valor(ambiente, "PAINEL_ENDERECO", "127.0.0.1");
+        if (sessaoMinutos > 720) {
+            throw new IllegalArgumentException("SESSAO_MINUTOS deve ser no maximo 720 (12 h).");
+        }
         this.caminhoCertificado = valor(ambiente, "SIGNING_CERT_PATH", null);
         this.senhaCertificado = valor(ambiente, "SIGNING_CERT_PASSWORD", null);
         this.urlTsa = valor(ambiente, "TSA_URL", "https://freetsa.org/tsr");
@@ -110,9 +128,38 @@ public final class Configuracao {
         return diretorioStorage;
     }
 
-    /** Chave de administrador, ou {@code null} se nao configurada. */
-    public String adminKey() {
-        return adminKey;
+    /** Login do primeiro administrador (criado se nao houver usuarios). */
+    public String adminUsuario() {
+        return adminUsuario;
+    }
+
+    /** Senha inicial do primeiro administrador, ou {@code null} para gerar uma. */
+    public String adminSenhaInicial() {
+        return adminSenhaInicial;
+    }
+
+    /** Segredo HS256 do JWT, ou {@code null} (gera um aleatorio por execucao). */
+    public String jwtSecret() {
+        return jwtSecret;
+    }
+
+    /** Validade da sessao do emissor, em minutos. */
+    public int sessaoMinutos() {
+        return sessaoMinutos;
+    }
+
+    /**
+     * Endereco em que o servidor interno (painel e rotas do emissor) escuta. O
+     * padrao {@code 127.0.0.1} so aceita a propria maquina; use o IP da rede
+     * interna (ou {@code 0.0.0.0} atras de firewall) para outros computadores.
+     */
+    public String painelEndereco() {
+        return painelEndereco;
+    }
+
+    /** Indica se o gateway serve HTTPS (o cookie de sessao recebe {@code Secure}). */
+    public boolean https() {
+        return httpsKeystore != null;
     }
 
     /** Caminho do .p12, ou {@code null} se nao configurado. */

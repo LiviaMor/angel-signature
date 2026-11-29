@@ -10,5 +10,6 @@ public record EventoAuditoria(
         String userAgent,
         String sha256Documento,
         String detalhe,
-        String ocorridoEm) {
+        String ocorridoEm,
+        String usuario) {
 }

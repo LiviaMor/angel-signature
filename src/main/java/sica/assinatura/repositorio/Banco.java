@@ -17,7 +17,7 @@ import java.util.List;
  * concorrentes esperem em vez de falhar imediatamente.</p>
  *
  * <p>A tabela {@code audit_events} e <b>somente insercao</b>: triggers abortam
- * qualquer {@code UPDATE} ou {@code DELETE}. Assim a imutabilidade da trilha de
+ * qualquer {@code UPDATE} ou {@code DELETE} (o mesmo vale para {@code auth_events}). Assim a imutabilidade da trilha de
  * auditoria e imposta pelo proprio banco, e nao apenas pelo codigo.</p>
  */
 public final class Banco {
@@ -92,6 +92,52 @@ public final class Banco {
             BEGIN
                 SELECT RAISE(ABORT, 'audit_events e somente insercao');
             END
+            """,
+            // Usuarios internos (emissores). A senha fica so como hash PBKDF2.
+            """
+            CREATE TABLE IF NOT EXISTS usuarios (
+                id             TEXT PRIMARY KEY,
+                login          TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                senha_hash     TEXT NOT NULL,
+                papel          TEXT NOT NULL CHECK (papel IN ('ADMIN','EMISSOR')),
+                ativo          INTEGER NOT NULL DEFAULT 1 CHECK (ativo IN (0,1)),
+                falhas_login   INTEGER NOT NULL DEFAULT 0,
+                bloqueado_ate  TEXT,
+                criado_em      TEXT NOT NULL
+            )
+            """,
+            // Sessoes encerradas antes de expirar (logout). Guardadas ate o exp do JWT.
+            """
+            CREATE TABLE IF NOT EXISTS sessoes_revogadas (
+                jti       TEXT PRIMARY KEY,
+                expira_em TEXT NOT NULL
+            )
+            """,
+            // Trilha de autenticacao (login, falha, bloqueio, logout): somente insercao.
+            """
+            CREATE TABLE IF NOT EXISTS auth_events (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                tipo        TEXT NOT NULL,
+                login       TEXT,
+                usuario_id  TEXT,
+                ip          TEXT,
+                user_agent  TEXT,
+                ocorrido_em TEXT NOT NULL
+            )
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS auth_events_sem_update
+            BEFORE UPDATE ON auth_events
+            BEGIN
+                SELECT RAISE(ABORT, 'auth_events e somente insercao');
+            END
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS auth_events_sem_delete
+            BEFORE DELETE ON auth_events
+            BEGIN
+                SELECT RAISE(ABORT, 'auth_events e somente insercao');
+            END
             """
     );
 
@@ -133,6 +179,22 @@ public final class Banco {
             for (String comando : ESQUEMA) {
                 st.execute(comando);
             }
+            // Migracao: bancos criados antes do login nao tem a coluna "usuario".
+            if (!temColuna(conexao, "audit_events", "usuario")) {
+                st.execute("ALTER TABLE audit_events ADD COLUMN usuario TEXT");
+            }
         }
+    }
+
+    private static boolean temColuna(Connection c, String tabela, String coluna) throws SQLException {
+        try (Statement st = c.createStatement();
+             java.sql.ResultSet rs = st.executeQuery("PRAGMA table_info(" + tabela + ")")) {
+            while (rs.next()) {
+                if (coluna.equalsIgnoreCase(rs.getString("name"))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 }

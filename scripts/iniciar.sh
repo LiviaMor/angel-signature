@@ -6,13 +6,15 @@
 # Uso:  scripts/iniciar.sh
 #
 # Na primeira execucao ele:
-#   1. cria o .env a partir do .env.example, gerando ADMIN_KEY e as senhas;
+#   1. cria o .env a partir do .env.example, gerando a senha do admin, o
+#      segredo do JWT e as senhas dos certificados;
 #   2. gera os certificados de teste em certs/ (precisa do OpenSSL):
 #      selo PAdES, TLS do servidor TCP e certificado de cliente (mTLS);
 #   3. compila o projeto.
 # Depois sobe os dois servidores. Ctrl+C encerra os dois.
 #
-# Portas (opcional): SICA_PORTA (TCP, padrao 5050) e HTTP_PORTA (web, padrao 8080).
+# Portas (opcional): SICA_PORTA (TCP, padrao 5050), HTTP_PORTA (paginas publicas,
+# padrao 8080) e PAINEL_PORTA (painel interno, padrao HTTP_PORTA + 1).
 # Se mudar HTTP_PORTA, ajuste tambem BASE_URL no .env.
 
 set -euo pipefail
@@ -21,6 +23,7 @@ cd "$(dirname "$0")/.."
 
 SICA_PORTA="${SICA_PORTA:-5050}"
 HTTP_PORTA="${HTTP_PORTA:-8080}"
+PAINEL_PORTA="${PAINEL_PORTA:-$((HTTP_PORTA + 1))}"
 
 erro() { echo "Erro: $*" >&2; exit 1; }
 
@@ -34,7 +37,7 @@ done
 garantir() {
   local chave="$1" valor="$2" atual
   atual="$(grep -E "^export ${chave}=" .env | tail -1 | sed -E "s/^export ${chave}=\"?([^\"]*)\"?$/\1/" || true)"
-  [ -n "$atual" ] && [ "$atual" != "troque-por-uma-chave-forte" ] && return 0
+  [ -n "$atual" ] && return 0
   if grep -qE "^export ${chave}=" .env; then
     sed -i.bak "s|^export ${chave}=.*|export ${chave}=\"${valor}\"|" .env && rm -f .env.bak
   else
@@ -51,7 +54,9 @@ fi
 # Preenche o que faltar (tambem atualiza um .env antigo, de antes do mTLS).
 # shellcheck disable=SC1091
 source .env
-garantir ADMIN_KEY "$(openssl rand -hex 16)"
+garantir ADMIN_USER "admin"
+garantir ADMIN_PASSWORD "$(openssl rand -base64 18 | tr -d '/+=')"
+garantir JWT_SECRET "$(openssl rand -hex 32)"
 garantir SIGNING_CERT_PATH "certs/servico.p12"
 garantir SIGNING_CERT_PASSWORD "$(openssl rand -hex 12)"
 garantir SICA_TLS_CA "certs/ac-teste.crt"
@@ -106,10 +111,13 @@ for _ in $(seq 1 60); do
 done
 
 echo
-echo "Painel:  ${BASE_URL:-http://localhost:$HTTP_PORTA}"
-echo "Chave de acesso (ADMIN_KEY): esta no arquivo .env"
+ESQUEMA=http; [ -n "${HTTPS_KEYSTORE_PATH:-}" ] && ESQUEMA=https
+echo "Painel (interno):  $ESQUEMA://localhost:$PAINEL_PORTA"
+echo "  Usuario: $ADMIN_USER | senha: ADMIN_PASSWORD no arquivo .env"
+echo "  (a senha so vale na criacao do 1o usuario; depois, a que estiver no banco)"
+echo "Paginas publicas:  ${BASE_URL:-$ESQUEMA://localhost:$HTTP_PORTA} (assinatura e /verify)"
 echo "Ctrl+C para encerrar."
 echo
 
 mvn -q exec:java -Dexec.mainClass=sica.web.GatewayWeb \
-  -Dexec.args="$HTTP_PORTA localhost $SICA_PORTA"
+  -Dexec.args="$HTTP_PORTA localhost $SICA_PORTA $PAINEL_PORTA"

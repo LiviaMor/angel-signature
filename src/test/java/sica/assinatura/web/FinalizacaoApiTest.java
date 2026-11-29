@@ -37,7 +37,7 @@ import sica.assinatura.pdf.VerificadorPdf;
 /** Fluxo HTTP completo com certificado (.p12) e TSA configurados. */
 class FinalizacaoApiTest {
 
-    static final String CHAVE = "chave";
+    String sessao;
     static final String BOUNDARY = "----F";
 
     @TempDir
@@ -60,7 +60,7 @@ class FinalizacaoApiTest {
                 "SICA_DB_PATH", pasta.resolve("api.db").toString(),
                 "SICA_STORAGE_DIR", pasta.resolve("storage").toString(),
                 "SICA_SERVER_FILES_DIR", pasta.resolve("server-files").toString(),
-                "ADMIN_KEY", CHAVE,
+                "ADMIN_PASSWORD", SessaoDeTeste.SENHA, "JWT_SECRET", SessaoDeTeste.SEGREDO,
                 "SIGNING_CERT_PATH", p12.toString(),
                 "SIGNING_CERT_PASSWORD", CertificadosDeTeste.SENHA,
                 "TSA_URL", tsa.url()));
@@ -68,6 +68,7 @@ class FinalizacaoApiTest {
         AssinaturaApi.criar(cfg, email, 1000, 100).registrar(server);
         server.start();
         base = "http://127.0.0.1:" + server.getAddress().getPort();
+        sessao = SessaoDeTeste.entrar(http, base);
 
         HttpResponse<String> env = admin("POST", "/envelopes",
                 "multipart/form-data; boundary=" + BOUNDARY,
@@ -90,14 +91,14 @@ class FinalizacaoApiTest {
     private HttpResponse<String> admin(String metodo, String caminho, String tipo, byte[] corpo)
             throws Exception {
         return http.send(HttpRequest.newBuilder(URI.create(base + caminho))
-                .header("X-Admin-Key", CHAVE).header("Content-Type", tipo)
+                .header("Cookie", sessao).header("Content-Type", tipo)
                 .method(metodo, BodyPublishers.ofByteArray(corpo)).build(), BodyHandlers.ofString());
     }
 
     private HttpResponse<byte[]> get(String caminho, boolean comChave) throws Exception {
         HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(base + caminho)).GET();
         if (comChave) {
-            b.header("X-Admin-Key", CHAVE);
+            b.header("Cookie", sessao);
         }
         return http.send(b.build(), BodyHandlers.ofByteArray());
     }

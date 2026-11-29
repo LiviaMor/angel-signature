@@ -21,7 +21,7 @@
 - Valor vazio ou só com espaços conta como **ausente** (usa o padrão).
 - Valor inválido (número não positivo, `BASE_URL` sem `http(s)://`, `EMAIL_PROVIDER`
   desconhecido) **impede a subida**, com mensagem clara. Não há "meia configuração".
-- Segredos (`ADMIN_KEY`, senhas de certificado, `RESEND_API_KEY`) nunca ficam no código nem
+- Segredos (`ADMIN_PASSWORD`, `JWT_SECRET`, senhas de certificado, `RESEND_API_KEY`) nunca ficam no código nem
   no repositório. O modelo é o [`.env.example`](../.env.example); o `.env` real está no
   `.gitignore`.
 
@@ -39,7 +39,11 @@ mvn exec:java -Dexec.mainClass=sica.web.GatewayWeb -Dexec.args="8080 localhost 5
 
 | Variável | Obrig. | Padrão | Sensível | Descrição |
 |---|---|---|---|---|
-| `ADMIN_KEY` | Sim* | — | **Sim** | Chave do emissor. Exigida (`X-Admin-Key`) em `/envelopes/*` e `/api/*`, mas não em `/verify`. Compara em tempo constante. |
+| `ADMIN_USER` | Não | `admin` | Não | Login do primeiro administrador, criado **só se o banco não tiver usuários**. |
+| `ADMIN_PASSWORD` | Não* | — | **Sim** | Senha inicial desse administrador (mín. 12 caracteres), usada só na criação; o banco guarda o hash PBKDF2. |
+| `JWT_SECRET` | Não** | — | **Sim** | Segredo HS256 das sessões, mín. 32 bytes (`openssl rand -hex 32`). Curto demais **impede a subida** do módulo. |
+| `SESSAO_MINUTOS` | Não | `30` | Não | Validade do JWT e do cookie (1 a 720). |
+| `PAINEL_ENDERECO` | Não | `127.0.0.1` | Não | Endereço em que o **servidor interno** (painel, `/auth`, `/envelopes`, `/api`) escuta. Use o IP da rede interna para outros computadores; nunca exponha à internet. |
 | `BASE_URL` | Não | `http://localhost:8080` | Não | URL pública usada nos **links dos e-mails**. Sem barra final; deve começar com `http://` ou `https://`. |
 | `HTTPS_KEYSTORE_PATH` | Não | — | Não | Keystore PKCS#12 do TLS, **só para produção**. Sem ele o gateway sobe em HTTP simples, que é o padrão local. |
 | `HTTPS_KEYSTORE_PASSWORD` | Se houver keystore | — | **Sim** | Senha do keystore HTTPS. Keystore informado e inválido **impede a subida** (não cai para HTTP). |
@@ -54,9 +58,11 @@ mvn exec:java -Dexec.mainClass=sica.web.GatewayWeb -Dexec.args="8080 localhost 5
 | `SICA_CLIENT_KEYSTORE_PATH` | Não | `certs/cliente.p12` | Não | Certificado de cliente que o gateway e a CLI apresentam (mTLS). |
 | `SICA_CLIENT_KEYSTORE_PASSWORD` | Sim (gateway e CLI) | — | **Sim** | Senha do certificado de cliente. Sem ela, as operações do SiCA falham. |
 
-\* Sem `ADMIN_KEY`, o módulo de assinatura **não sobe** (aviso no log) e as rotas `/api/*` do
-SiCA ficam **abertas**, como no projeto original. Em qualquer ambiente acessível por outras
-pessoas, defina a chave.
+\* Sem `ADMIN_PASSWORD`, uma senha aleatória é gerada na criação do primeiro usuário e
+mostrada **uma única vez** no log (`[Auth] Primeiro acesso: ...`).
+
+\*\* Sem `JWT_SECRET`, um segredo aleatório é gerado a cada início: funciona, mas as sessões
+caem quando o gateway reinicia. Defina-o fora do desenvolvimento.
 
 ### E-mail
 
@@ -104,7 +110,10 @@ Trocar o certificado de teste por um A1 real é só configuração.
 
 | Situação | Resultado |
 |---|---|
-| Sem `ADMIN_KEY` | Módulo de assinatura desativado; `/api/*` abertas (modo legado). |
+| Banco sem usuários | Cria o administrador `ADMIN_USER` (senha de `ADMIN_PASSWORD` ou aleatória, mostrada no log). |
+| `JWT_SECRET` com menos de 32 bytes | Módulo de assinatura não sobe; as rotas internas (`/api/*`) respondem **503**, nunca ficam abertas. |
+| 5 senhas erradas seguidas | Conta bloqueada por 15 minutos (evento `user.locked`); a resposta continua "usuário ou senha inválidos". |
+| Mais de 10 tentativas de login por minuto do mesmo IP | HTTP `429` com `Retry-After`. |
 | `EMAIL_PROVIDER=resend` sem `RESEND_API_KEY` | Falha na subida. |
 | `EMAIL_PROVIDER=console` | Nenhum e-mail é enviado; o link aparece no terminal. O painel mostra "convites enviados" porque o sistema processou o envio. |
 | Resend recusa o destinatário (403) | O envio fica registrado na auditoria como `email.failed`; o envelope não é desfeito. |
@@ -121,13 +130,15 @@ Trocar o certificado de teste por um A1 real é só configuração.
 ## 1.4 Perfis sugeridos
 
 **Desenvolvimento local com Docker** (recomendado): `docker compose up --build`. O
-`docker-compose.yml` já define tudo: HTTP em `http://localhost:8080`, `EMAIL_PROVIDER=smtp`
+`docker-compose.yml` já define tudo: painel em `http://localhost:8081`, páginas públicas em
+`http://localhost:8080`, `EMAIL_PROVIDER=smtp`
 apontando para o Mailpit (caixa de entrada em `http://localhost:8025`) e os certificados de
 teste (selo, TLS do TCP e cliente mTLS) gerados na primeira subida pelo serviço `certs`.
 
 **Desenvolvimento local sem Docker** (sem e-mail real):
 ```bash
-export ADMIN_KEY="<chave-de-teste>"
+export ADMIN_PASSWORD="<senha com 12+ caracteres>"
+export JWT_SECRET="<openssl rand -hex 32>"
 export EMAIL_PROVIDER=console             # ou smtp, com um Mailpit em localhost:1025
 export TSA_URL=none                       # opcional, só offline
 export SIGNING_CERT_PATH="certs/servico.p12"
@@ -152,7 +163,11 @@ export RESEND_API_KEY="re_..."            # destinatário = e-mail da conta
 - `SICA_DB_PATH`, `SICA_STORAGE_DIR` e `SICA_SERVER_FILES_DIR` em **disco persistente**, com backup.
 - O servidor TCP do SiCA **fora da internet**, só em rede interna. Ele já usa TLS com mTLS,
   mas o certificado de cliente identifica a máquina, não a pessoa.
-- `ADMIN_KEY` longa e aleatória (por exemplo `openssl rand -hex 24`), trocada se vazar.
+- **Só a porta pública (8080)** exposta à internet, atrás de um proxy com HTTPS. O painel
+  (8081) só na rede interna ou VPN, também em HTTPS (senha e cookie trafegam por ele).
+- `JWT_SECRET` aleatório e fixo (`openssl rand -hex 32`); trocá-lo encerra todas as sessões.
+- Senha forte para o administrador; o `ADMIN_PASSWORD` pode ser removido do ambiente depois
+  da primeira subida.
 
 ## 1.5 Pastas geradas em execução
 
@@ -179,16 +194,20 @@ CSS e JavaScript puros servidos pelo próprio gateway. O núcleo TCP do SiCA (`s
 `sica.client`, `sica.common`) é independente e permanece intacto.
 
 ```
-Navegador ──HTTPS──► GatewayWeb ──┬── PainelWeb            (arquivos estáticos do painel)
+Navegador ──HTTPS──► GatewayWeb ──┬── PainelWeb            (painel: só no servidor interno)
 (emissor/signatário)              ├── /api/*  ──TCP + mTLS──► Servidor SiCA (server-files/)
-                                  └── sica.assinatura (/envelopes, /sign, /verify)
+                                  └── sica.assinatura (/auth, /envelopes, /sign, /verify)
                                          │
    web  ──►  servico  ──►  repositorio ──► SQLite (data/)
                 │    ├────►  pdf        ──► PDFBox, BouncyCastle, storage/, TSA (RFC 3161)
                 │    ├────►  email      ──► console | Resend (HTTPS)
-                │    └────►  seguranca  ──► tokens, SHA-256
+                │    └────►  seguranca  ──► tokens, SHA-256, PBKDF2, JWT (Nimbus)
                 └──── modelo (registros imutáveis)        config (variáveis de ambiente)
 ```
+
+O `GatewayWeb` sobe **dois servidores**: o **interno** (porta 8081, `PAINEL_ENDERECO`) com
+painel, `/auth`, `/envelopes` e `/api`, que exigem sessão; e o **público** (porta 8080) só
+com `/assinar`, `/sign`, `/verify` e `/termos`. A internet só alcança o público.
 
 A rota pública `/verify` permite enviar um PDF finalizado e consultar seu hash,
 seu registro no SQLite, a integridade do selo PAdES e o carimbo RFC 3161,
@@ -203,7 +222,7 @@ quando presente.
 | `repositorio` | SQL e esquema (`Banco`); nenhuma regra de negócio | `modelo` |
 | `pdf` | Montagem do PDF, selo PAdES, carimbo de tempo, verificação | `modelo`, `seguranca` |
 | `email` | Envio de mensagens (interface + implementações) | — |
-| `seguranca` | Geração de token, SHA-256, comparação em tempo constante | — |
+| `seguranca` | Token do link, SHA-256, comparação em tempo constante, hash de senha (`Senhas`), JWT da sessão (`TokenSessao`), usuário da requisição para a auditoria (`Ator`) | — |
 | `modelo` | Dados do domínio (registros imutáveis e enums de status) | — |
 | `config` | Leitura e validação das variáveis de ambiente | — |
 | `util` | Utilidades pequenas (JSON) | — |
@@ -275,7 +294,8 @@ condicional no banco, nunca por mutação em memória.
 do signatário (`assinatura-web/`) e da verificação pública (`verificacao-web/`)
 não têm renderização no servidor: o JavaScript chama a API e monta o DOM com
 `textContent` (sem interpretar os dados recebidos como HTML). As páginas usam
-CSP restritiva, sem scripts inline. A chave do emissor fica só em `sessionStorage`.
+CSP restritiva, sem scripts inline. A sessão do emissor é um JWT em cookie `HttpOnly`:
+o JavaScript do painel nunca tem acesso ao token.
 
 ## 2.4 Máquinas de estado
 

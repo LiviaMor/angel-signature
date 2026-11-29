@@ -32,7 +32,7 @@ import sica.assinatura.email.EmailFalso;
 
 class SignatarioApiTest {
 
-    static final String CHAVE = "chave";
+    String sessao;
     static final String BOUNDARY = "----B";
 
     @TempDir
@@ -51,27 +51,28 @@ class SignatarioApiTest {
         Configuracao cfg = new Configuracao(Map.of(
                 "SICA_DB_PATH", pasta.resolve("api.db").toString(),
                 "SICA_STORAGE_DIR", pasta.resolve("storage").toString(),
-                "ADMIN_KEY", CHAVE));
+                "ADMIN_PASSWORD", SessaoDeTeste.SENHA, "JWT_SECRET", SessaoDeTeste.SEGREDO));
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         AssinaturaApi.criar(cfg, email, 1000, 6).registrar(server);
         server.start();
         base = "http://127.0.0.1:" + server.getAddress().getPort();
+        sessao = SessaoDeTeste.entrar(http, base);
 
         pdf = PdfsDeTeste.simples("Contrato");
         HttpResponse<String> env = http.send(HttpRequest.newBuilder(URI.create(base + "/envelopes"))
-                .header("X-Admin-Key", CHAVE)
+                .header("Cookie", sessao)
                 .header("Content-Type", "multipart/form-data; boundary=" + BOUNDARY)
                 .POST(BodyPublishers.ofByteArray(MultipartTest.corpo(BOUNDARY, "Contrato", "a.pdf", pdf)))
                 .build(), BodyHandlers.ofString());
         String id = campo(env.body(), "id");
         sha256 = campo(env.body(), "sha256Original");
         http.send(HttpRequest.newBuilder(URI.create(base + "/envelopes/" + id + "/signers"))
-                .header("X-Admin-Key", CHAVE)
+                .header("Cookie", sessao)
                 .header("Content-Type", "application/x-www-form-urlencoded")
                 .POST(BodyPublishers.ofString("nome=Fulano+de+Tal&email=f%40e.com&pagina=1"
                         + "&x=72&y=100&largura=200&altura=60")).build(), BodyHandlers.ofString());
         http.send(HttpRequest.newBuilder(URI.create(base + "/envelopes/" + id + "/send"))
-                .header("X-Admin-Key", CHAVE).POST(BodyPublishers.noBody()).build(),
+                .header("Cookie", sessao).POST(BodyPublishers.noBody()).build(),
                 BodyHandlers.ofString());
         token = EmailFalso.token(email.enviadas.get(0));
     }

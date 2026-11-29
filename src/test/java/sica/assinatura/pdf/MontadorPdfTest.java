@@ -55,10 +55,10 @@ class MontadorPdfTest {
                 assinatura("s2", "Maria Souza", "maria@exemplo.com"));
         List<EventoAuditoria> ev = List.of(
                 new EventoAuditoria(1, "env", null, "envelope.created", "10.0.0.1", "ua", HASH,
-                        null, "2026-11-01T10:00:00Z"),
+                        null, "2026-11-01T10:00:00Z", null),
                 new EventoAuditoria(2, "env", "s1", "signer.signed", "200.1.2.3",
                         "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile",
-                        HASH, "nome_confirmado=José da Silva", "2026-11-02T15:30:00Z"));
+                        HASH, "nome_confirmado=José da Silva", "2026-11-02T15:30:00Z", null));
 
         byte[] montado = MontadorPdf.montar(PdfsDeTeste.simples("Clausula"), envelope(), as, ev,
                 "https://app.exemplo/verify", Instant.parse("2026-11-02T16:00:00Z"));
@@ -106,7 +106,7 @@ class MontadorPdfTest {
         List<EventoAuditoria> ev = new ArrayList<>();
         for (int i = 0; i < 200; i++) {
             ev.add(new EventoAuditoria(i, "env", null, "signer.viewed", "10.0.0." + (i % 250),
-                    null, HASH, null, "2026-11-01T10:00:00Z"));
+                    null, HASH, null, "2026-11-01T10:00:00Z", null));
         }
         byte[] montado = MontadorPdf.montar(PdfsDeTeste.simples("x"), envelope(),
                 List.of(assinatura("s1", "Ana", "ana@exemplo.com")), ev, "https://x/verify",
