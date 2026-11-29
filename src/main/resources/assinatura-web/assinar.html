@@ -49,13 +49,38 @@
         <input id="nome" name="nome" type="text" autocomplete="name" required maxlength="200">
         <p class="dica" id="dica-nome">Deve ser igual ao nome do convite.</p>
 
-        <p id="rotulo-quadro">Desenhe sua assinatura no quadro abaixo</p>
-        <div class="quadro">
-          <canvas id="quadro" role="img" aria-labelledby="rotulo-quadro"
-                  aria-describedby="dica-quadro"></canvas>
+        <fieldset class="modos">
+          <legend>Como deseja assinar?</legend>
+          <label class="modo"><input type="radio" name="modo" value="desenho" checked> Desenhar</label>
+          <label class="modo"><input type="radio" name="modo" value="fonte"> Escolher uma fonte</label>
+        </fieldset>
+
+        <div id="painel-desenho">
+          <p id="rotulo-quadro">Desenhe sua assinatura no quadro abaixo</p>
+          <div class="quadro">
+            <canvas id="quadro" role="img" aria-labelledby="rotulo-quadro"
+                    aria-describedby="dica-quadro"></canvas>
+          </div>
+          <p class="dica" id="dica-quadro">Use o mouse, o dedo ou uma caneta.</p>
+          <button type="button" id="limpar" class="secundario">Limpar desenho</button>
         </div>
-        <p class="dica" id="dica-quadro">Use o mouse, o dedo ou uma caneta.</p>
-        <button type="button" id="limpar" class="secundario">Limpar desenho</button>
+
+        <fieldset id="painel-fonte" class="fontes" hidden>
+          <legend>Escolha o estilo da assinatura</legend>
+          <p class="dica">A assinatura usa o nome digitado acima e tem a mesma validade do desenho.</p>
+          <label class="fonte"><input type="radio" name="fonte" value="tecnologica" checked>
+            <span class="amostra f-tecnologica" data-amostra>Seu nome</span>
+            <span class="fonte-nome">Tecnológica</span></label>
+          <label class="fonte"><input type="radio" name="fonte" value="classica">
+            <span class="amostra f-classica" data-amostra>Seu nome</span>
+            <span class="fonte-nome">Clássica</span></label>
+          <label class="fonte"><input type="radio" name="fonte" value="cursiva">
+            <span class="amostra f-cursiva" data-amostra>Seu nome</span>
+            <span class="fonte-nome">Cursiva</span></label>
+          <label class="fonte"><input type="radio" name="fonte" value="arredondada">
+            <span class="amostra f-arredondada" data-amostra>Seu nome</span>
+            <span class="fonte-nome">Arredondada</span></label>
+        </fieldset>
 
         <p class="aceite">
           <input id="aceite" name="aceite" type="checkbox" required>
@@ -80,7 +105,10 @@
     </section>
   </main>
   <footer class="rodape">
-    <a class="rodape-termos" href="/termos">Termos de Privacidade e Uso</a>
+    <nav class="rodape-links" aria-label="Links institucionais">
+      <a href="/termos">Termos de Privacidade e Uso</a>
+      <a href="/verify">Verificar documento</a>
+    </nav>
     <span class="rodape-centro">Angel Signature - Anjos Tecnologia 2026</span>
     <span class="rodape-vazio" aria-hidden="true"></span>
   </footer>

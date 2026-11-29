@@ -247,7 +247,10 @@ function campoPosicao(nome, rotulo, valor) {
 
 function novoSignatario() {
   const lista = $('#signatarios');
-  const i = lista.children.length;
+  // Y padrao: abaixo do maior Y ja usado, para nao sobrepor campos (UI-05).
+  const ys = [...lista.querySelectorAll('[data-campo="y"]')]
+    .map((c) => Number(c.value)).filter((n) => Number.isFinite(n));
+  const yPadrao = ys.length ? Math.max(...ys) + 70 : 100;
   const idNome = 'sig-nome-' + Math.random().toString(36).slice(2, 8);
   const idEmail = 'sig-email-' + Math.random().toString(36).slice(2, 8);
   const bloco = el('div', { class: 'signatario' },
@@ -263,7 +266,7 @@ function novoSignatario() {
       el('div', { class: 'posicao' },
         campoPosicao('pagina', 'Página', 1),
         campoPosicao('x', 'X', 72),
-        campoPosicao('y', 'Y', 100 + 70 * i),
+        campoPosicao('y', 'Y', yPadrao),
         campoPosicao('largura', 'Largura', 200),
         campoPosicao('altura', 'Altura', 60))),
     el('button', { type: 'button', class: 'botao outline sm remover', text: 'Remover',
@@ -287,6 +290,23 @@ $('#form-envelope').addEventListener('submit', async (e) => {
   for (const b of blocos) {
     if (!valorDe(b, 'nome') || !valorDe(b, 'email')) {
       mensagem(status, 'Preencha nome e e-mail de todos os signatários.', 'erro');
+      return;
+    }
+  }
+  // Valida antes de criar o envelope, para nao deixar rascunho pela metade (UI-04).
+  const emails = new Set();
+  for (const b of blocos) {
+    const email = valorDe(b, 'email').toLowerCase();
+    if (emails.has(email)) {
+      mensagem(status, 'O e-mail ' + valorDe(b, 'email') + ' aparece em mais de um signatário. Use um e-mail diferente para cada um.', 'erro');
+      return;
+    }
+    emails.add(email);
+    const num = (campo) => { const v = valorDe(b, campo); return v === '' ? NaN : Number(v); };
+    const pagina = num('pagina');
+    if (!Number.isInteger(pagina) || pagina < 1 || !(num('x') >= 0) || !(num('y') >= 0)
+        || !(num('largura') > 0) || !(num('altura') > 0)) {
+      mensagem(status, 'Posição da assinatura inválida para ' + valorDe(b, 'nome') + ': a página deve ser 1 ou mais, X e Y não podem ser negativos, e largura e altura devem ser maiores que zero.', 'erro');
       return;
     }
   }
@@ -322,7 +342,7 @@ $('#form-envelope').addEventListener('submit', async (e) => {
     novoSignatario();
   } catch (err) {
     mensagem(status, err.message + (envelope
-      ? ' O documento foi criado como rascunho; conclua pela lista abaixo.' : ''), 'erro');
+      ? ' O documento ficou como rascunho incompleto; não use "Enviar convites" nele. Corrija os dados e crie novamente.' : ''), 'erro');
   } finally {
     botao.disabled = false;
     carregarEnvelopes();

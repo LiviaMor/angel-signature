@@ -1,0 +1,19 @@
+# Nada de segredos, dados ou build local dentro da imagem.
+.env
+.env.*
+certs/
+*.p12
+*.pfx
+*.key
+data/
+storage/
+server-files/
+client-downloads/
+logs/
+target/
+.git/
+.idea/
+.vscode/
+.claude/
+*.md
+docs/

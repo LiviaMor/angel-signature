@@ -38,7 +38,23 @@ class ConfiguracaoTest {
         assertThrows(IllegalArgumentException.class,
                 () -> new Configuracao(Map.of("BASE_URL", "javascript:alert(1)")));
         assertThrows(IllegalArgumentException.class,
-                () -> new Configuracao(Map.of("EMAIL_PROVIDER", "smtp")));
+                () -> new Configuracao(Map.of("EMAIL_PROVIDER", "sendmail")));
+    }
+
+    @Test
+    void aceitaProvedorSmtpComHostEPorta() {
+        Configuracao padrao = new Configuracao(Map.of("EMAIL_PROVIDER", "SMTP"));
+        assertEquals("smtp", padrao.emailProvider());
+        assertEquals("localhost", padrao.smtpHost());
+        assertEquals(1025, padrao.smtpPorta());
+
+        Configuracao c = new Configuracao(Map.of(
+                "EMAIL_PROVIDER", "smtp", "SMTP_HOST", "mailpit", "SMTP_PORT", "2525"));
+        assertEquals("mailpit", c.smtpHost());
+        assertEquals(2525, c.smtpPorta());
+
+        assertThrows(IllegalArgumentException.class,
+                () -> new Configuracao(Map.of("SMTP_PORT", "70000")));
     }
 
     @Test

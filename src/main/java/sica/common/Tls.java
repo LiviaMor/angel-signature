@@ -25,8 +25,8 @@ import javax.net.ssl.TrustManagerFactory;
  *
  * <p>Papeis:</p>
  * <ul>
- *   <li><b>Servidor:</b> apresenta seu certificado (keystore PKCS#12, o mesmo
- *       {@code https.p12} do gateway web) para provar sua identidade.</li>
+ *   <li><b>Servidor:</b> apresenta seu certificado (keystore PKCS#12, por padrao
+ *       {@code certs/https.p12}) para provar sua identidade.</li>
  *   <li><b>Cliente:</b> so confia em servidores cujo certificado foi emitido pela
  *       AC informada (a AC de teste do projeto) e confere se o nome do servidor
  *       bate com o certificado.</li>
@@ -38,8 +38,8 @@ import javax.net.ssl.TrustManagerFactory;
  * <p>Depois do handshake o protocolo do SiCA continua igual: o TLS fica por
  * baixo dos streams, cifrando e protegendo contra alteracao tudo o que passa.</p>
  *
- * <p>Variaveis de ambiente: {@code HTTPS_KEYSTORE_PATH} e
- * {@code HTTPS_KEYSTORE_PASSWORD} (servidor); {@code SICA_TLS_CA} (AC em que ambos
+ * <p>Variaveis de ambiente: {@code SICA_TLS_KEYSTORE_PATH} e
+ * {@code SICA_TLS_KEYSTORE_PASSWORD} (servidor); {@code SICA_TLS_CA} (AC em que ambos
  * confiam; padrao {@code certs/ac-teste.crt}); {@code SICA_CLIENT_KEYSTORE_PATH}
  * (padrao {@code certs/cliente.p12}) e {@code SICA_CLIENT_KEYSTORE_PASSWORD}
  * (cliente).</p>
@@ -49,19 +49,37 @@ public final class Tls {
     private static final String[] PROTOCOLOS = {"TLSv1.3", "TLSv1.2"};
     private static final String CA_PADRAO = "certs/ac-teste.crt";
     private static final String CLIENTE_PADRAO = "certs/cliente.p12";
+    private static final String SERVIDOR_PADRAO = "certs/https.p12";
 
     private Tls() {
     }
 
-    /** Abre o socket de escuta TLS usando as variaveis de ambiente. */
+    /**
+     * Abre o socket de escuta TLS usando as variaveis de ambiente
+     * {@code SICA_TLS_KEYSTORE_PATH} (padrao {@code certs/https.p12}) e
+     * {@code SICA_TLS_KEYSTORE_PASSWORD}. Se ausentes, usa {@code HTTPS_KEYSTORE_*}.
+     * Ficam separadas do HTTPS do gateway para que o TCP use TLS mesmo com o
+     * painel em HTTP local.
+     */
     public static ServerSocket criarServidor(int porta) throws IOException {
-        String caminho = System.getenv("HTTPS_KEYSTORE_PATH");
-        String senha = System.getenv("HTTPS_KEYSTORE_PASSWORD");
-        if (caminho == null || caminho.isBlank() || senha == null) {
-            throw new IOException("TLS obrigatorio: defina HTTPS_KEYSTORE_PATH e "
-                    + "HTTPS_KEYSTORE_PASSWORD (rode 'source .env').");
+        String caminho = primeiro("SICA_TLS_KEYSTORE_PATH", "HTTPS_KEYSTORE_PATH");
+        String senha = primeiro("SICA_TLS_KEYSTORE_PASSWORD", "HTTPS_KEYSTORE_PASSWORD");
+        if (senha == null) {
+            throw new IOException("TLS obrigatorio: defina SICA_TLS_KEYSTORE_PASSWORD "
+                    + "(senha do certificado do servidor TCP; rode 'source .env').");
         }
-        return criarServidor(porta, Paths.get(caminho), senha, caAmbiente());
+        Path keystore = Paths.get(caminho == null ? SERVIDOR_PADRAO : caminho);
+        return criarServidor(porta, keystore, senha, caAmbiente());
+    }
+
+    private static String primeiro(String... nomes) {
+        for (String nome : nomes) {
+            String valor = System.getenv(nome);
+            if (valor != null && !valor.isBlank()) {
+                return valor;
+            }
+        }
+        return null;
     }
 
     /** Abre o socket de escuta TLS com o keystore informado, sem exigir certificado do cliente. */

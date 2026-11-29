@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 #
-# Inicia o sistema inteiro (servidor TCP do SiCA + gateway web) com um comando.
+# Inicia o sistema SEM Docker (servidor TCP do SiCA + gateway web) com um comando.
+# Com Docker, use "docker compose up --build" em vez deste script.
 #
 # Uso:  scripts/iniciar.sh
 #
 # Na primeira execucao ele:
 #   1. cria o .env a partir do .env.example, gerando ADMIN_KEY e as senhas;
-#   2. gera os certificados de teste em certs/ (precisa do OpenSSL);
+#   2. gera os certificados de teste em certs/ (precisa do OpenSSL):
+#      selo PAdES, TLS do servidor TCP e certificado de cliente (mTLS);
 #   3. compila o projeto.
 # Depois sobe os dois servidores. Ctrl+C encerra os dois.
 #
@@ -27,54 +29,55 @@ for cmd in java mvn openssl; do
 done
 
 # --- 1. .env -----------------------------------------------------------------
-# Troca o valor de uma variavel no .env (portavel entre macOS e Linux).
-definir() {
-  local chave="$1" valor="$2"
-  sed -i.bak "s|^export ${chave}=.*|export ${chave}=\"${valor}\"|" .env && rm -f .env.bak
+# Garante que a variavel tenha valor no .env: troca a linha "export VAR=..."
+# vazia ou acrescenta no fim. Valores ja preenchidos nao sao alterados.
+garantir() {
+  local chave="$1" valor="$2" atual
+  atual="$(grep -E "^export ${chave}=" .env | tail -1 | sed -E "s/^export ${chave}=\"?([^\"]*)\"?$/\1/" || true)"
+  [ -n "$atual" ] && [ "$atual" != "troque-por-uma-chave-forte" ] && return 0
+  if grep -qE "^export ${chave}=" .env; then
+    sed -i.bak "s|^export ${chave}=.*|export ${chave}=\"${valor}\"|" .env && rm -f .env.bak
+  else
+    printf 'export %s="%s"\n' "$chave" "$valor" >> .env
+  fi
 }
 
 if [ ! -f .env ]; then
   [ -f .env.example ] || erro ".env.example nao encontrado."
   cp .env.example .env
   chmod 600 .env
-  SENHA="$(openssl rand -hex 12)"
-  definir ADMIN_KEY "$(openssl rand -hex 16)"
-  definir SIGNING_CERT_PASSWORD "$SENHA"
-  definir HTTPS_KEYSTORE_PASSWORD "$SENHA"
-  definir SICA_CLIENT_KEYSTORE_PASSWORD "$(openssl rand -hex 12)"
-  echo "Criei o .env com ADMIN_KEY e senhas geradas."
+  echo "Criei o .env a partir do .env.example."
 fi
+# Preenche o que faltar (tambem atualiza um .env antigo, de antes do mTLS).
+# shellcheck disable=SC1091
+source .env
+garantir ADMIN_KEY "$(openssl rand -hex 16)"
+garantir SIGNING_CERT_PATH "certs/servico.p12"
+garantir SIGNING_CERT_PASSWORD "$(openssl rand -hex 12)"
+garantir SICA_TLS_CA "certs/ac-teste.crt"
+garantir SICA_TLS_KEYSTORE_PATH "certs/https.p12"
+# Num .env antigo o https.p12 foi gerado com HTTPS_KEYSTORE_PASSWORD: reaproveita.
+garantir SICA_TLS_KEYSTORE_PASSWORD "${HTTPS_KEYSTORE_PASSWORD:-$(openssl rand -hex 12)}"
+garantir SICA_CLIENT_KEYSTORE_PATH "certs/cliente.p12"
+garantir SICA_CLIENT_KEYSTORE_PASSWORD "$(openssl rand -hex 12)"
 
 # shellcheck disable=SC1091
 source .env
 
-[ -n "${ADMIN_KEY:-}" ] && [ "$ADMIN_KEY" != "troque-por-uma-chave-forte" ] \
-  || erro "Defina ADMIN_KEY no .env (e a chave de acesso ao painel)."
-[ -n "${SIGNING_CERT_PASSWORD:-}" ] || erro "Defina SIGNING_CERT_PASSWORD no .env."
-[ -n "${HTTPS_KEYSTORE_PASSWORD:-}" ] || erro "Defina HTTPS_KEYSTORE_PASSWORD no .env."
-if [ -z "${SICA_CLIENT_KEYSTORE_PASSWORD:-}" ]; then
-  # .env criado antes do mTLS: acrescenta a variavel com senha gerada.
-  SICA_CLIENT_KEYSTORE_PASSWORD="$(openssl rand -hex 12)"
-  grep -q '^export SICA_CLIENT_KEYSTORE_PASSWORD=' .env \
-    && definir SICA_CLIENT_KEYSTORE_PASSWORD "$SICA_CLIENT_KEYSTORE_PASSWORD" \
-    || printf 'export SICA_CLIENT_KEYSTORE_PATH="certs/cliente.p12"\nexport SICA_CLIENT_KEYSTORE_PASSWORD="%s"\n' \
-         "$SICA_CLIENT_KEYSTORE_PASSWORD" >> .env
-  export SICA_CLIENT_KEYSTORE_PASSWORD
-fi
-
 # --- 2. Certificados ---------------------------------------------------------
-if [ ! -f certs/servico.p12 ] || [ ! -f certs/ac-teste.crt ]; then
-  echo "Gerando certificado de teste do selo PAdES..."
-  scripts/gerar-certificado-teste.sh certs "$SIGNING_CERT_PASSWORD" >/dev/null
+if [ ! -f certs/ac-teste.crt ] || [ ! -f certs/ac-teste.key ] || [ ! -f "$SIGNING_CERT_PATH" ]; then
+  echo "Gerando AC de teste e certificado do selo PAdES..."
+  scripts/gerar-certificado-teste.sh certs "$SIGNING_CERT_PASSWORD" >/dev/null 2>&1
+  # AC nova: os certificados emitidos pela antiga deixam de valer.
+  rm -f "$SICA_TLS_KEYSTORE_PATH" "$SICA_CLIENT_KEYSTORE_PATH"
 fi
-if [ ! -f certs/https.p12 ]; then
-  echo "Gerando certificado HTTPS/TLS..."
-  scripts/gerar-certificado-https.sh certs "$HTTPS_KEYSTORE_PASSWORD" >/dev/null
+if [ ! -f "$SICA_TLS_KEYSTORE_PATH" ]; then
+  echo "Gerando certificado TLS do servidor TCP..."
+  scripts/gerar-certificado-https.sh certs "$SICA_TLS_KEYSTORE_PASSWORD" >/dev/null 2>&1
 fi
-
-if [ ! -f certs/cliente.p12 ]; then
+if [ ! -f "$SICA_CLIENT_KEYSTORE_PATH" ]; then
   echo "Gerando certificado de cliente (mTLS)..."
-  scripts/gerar-certificado-cliente.sh certs "$SICA_CLIENT_KEYSTORE_PASSWORD" cliente >/dev/null
+  scripts/gerar-certificado-cliente.sh certs "$SICA_CLIENT_KEYSTORE_PASSWORD" cliente >/dev/null 2>&1
 fi
 
 # --- 3. Compilar -------------------------------------------------------------
@@ -103,7 +106,7 @@ for _ in $(seq 1 60); do
 done
 
 echo
-echo "Painel:  https://localhost:$HTTP_PORTA"
+echo "Painel:  ${BASE_URL:-http://localhost:$HTTP_PORTA}"
 echo "Chave de acesso (ADMIN_KEY): esta no arquivo .env"
 echo "Ctrl+C para encerrar."
 echo

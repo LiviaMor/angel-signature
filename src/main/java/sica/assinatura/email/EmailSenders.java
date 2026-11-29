@@ -20,6 +20,9 @@ public final class EmailSenders {
             }
             return new ResendEmailSender(config.resendApiKey(), config.emailFrom());
         }
+        if ("smtp".equals(config.emailProvider())) {
+            return new SmtpEmailSender(config.smtpHost(), config.smtpPorta(), config.emailFrom());
+        }
         return new ConsoleEmailSender();
     }
 }

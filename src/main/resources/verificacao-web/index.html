@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Verificar documento — Angel Signature</title>
+  <link rel="icon" type="image/png" href="/painel/logo.png">
+  <link rel="stylesheet" href="/painel/painel.css">
+  <link rel="stylesheet" href="/verify/app.css">
+  <script src="/verify/app.js" defer></script>
+</head>
+<body>
+  <header class="topo">
+    <div class="topo-conteudo">
+      <a class="marca" href="/" aria-label="Angel Signature — página inicial">
+        <img class="logo" src="/painel/logo.png" alt="" width="44" height="44">
+        <span class="marca-texto">ANGEL SIGNATURE</span>
+      </a>
+    </div>
+  </header>
+
+  <main class="conteudo verificacao">
+    <div class="verificacao-abertura">
+      <h1 class="titulo-pagina">Verificar documento</h1>
+      <p class="sub">
+        Confira a autenticidade e a integridade de um documento
+        finalizado pelo Angel Signature.
+      </p>
+    </div>
+
+    <section class="cartao" aria-labelledby="titulo-envio">
+      <div class="cartao-topo">
+        <h2 id="titulo-envio" class="titulo">Enviar documento</h2>
+        <p class="sub">
+          Selecione o PDF assinado para conferir seu registro,
+          selo digital e carimbo de tempo.
+        </p>
+      </div>
+
+      <form id="form-verificar" class="cartao-corpo">
+        <label class="rotulo" for="arquivo">Arquivo PDF</label>
+        <input
+          id="arquivo"
+          name="arquivo"
+          class="campo"
+          type="file"
+          accept=".pdf,application/pdf"
+          required
+        >
+        <button id="botao-verificar" type="submit" class="botao">
+          Verificar documento
+        </button>
+        <p id="status-verificacao" class="msg"
+           role="status" aria-live="polite" hidden></p>
+      </form>
+    </section>
+
+    <section id="resultado" class="cartao"
+             aria-labelledby="titulo-resultado"
+             aria-live="polite" hidden>
+      <div class="cartao-topo">
+        <div class="verificacao-estado">
+          <span id="situacao" class="badge"></span>
+          <h2 id="titulo-resultado" class="titulo"></h2>
+        </div>
+        <p id="motivo" class="sub"></p>
+      </div>
+
+      <div class="cartao-corpo">
+        <dl class="dados">
+          <dt>Documento</dt>
+          <dd id="documento">—</dd>
+
+          <dt>Identificador</dt>
+          <dd><code id="envelope-id">—</code></dd>
+
+          <dt>Registro</dt>
+          <dd id="registro">—</dd>
+
+          <dt>Integridade</dt>
+          <dd id="integridade">—</dd>
+
+          <dt>Carimbo de tempo</dt>
+          <dd id="carimbo">—</dd>
+
+          <dt>Data do carimbo</dt>
+          <dd id="data-carimbo">—</dd>
+
+          <dt>SHA-256 do arquivo</dt>
+          <dd><code id="hash">—</code></dd>
+        </dl>
+
+        <p class="verificacao-nota">
+          A verificação confirma o registro do arquivo e a integridade
+          criptográfica do selo. Não constitui validação da confiança
+          na cadeia de certificados nem da identidade pessoal dos signatários.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="rodape">
+    <nav class="rodape-links" aria-label="Links institucionais">
+      <a href="/termos">Termos de Privacidade e Uso</a>
+      <a href="/verify">Verificar documento</a>
+    </nav>
+    <span class="rodape-centro">Angel Signature - Anjos Tecnologia 2026</span>
+    <span class="rodape-vazio" aria-hidden="true"></span>
+  </footer>
+</body>
+</html>

@@ -1,23 +1,64 @@
-# Segredos: nunca versionar chaves privadas ou certificados com chave.
+# ==========================================================================
+# Segredos: nunca versionar chaves privadas, certificados ou senhas.
+# ==========================================================================
+certs/
 *.p12
 *.pfx
 *.jks
+*.keystore
 *.key
 *.pem
-certs/
+*.crt
+*.cer
+*.der
+*.csr
+*.srl
 
-# Dados gerados em execucao (banco e PDFs do modulo de assinatura).
+# Variaveis de ambiente locais (ADMIN_KEY, senhas, chave do Resend).
+# Use .env.example como modelo; ele e o unico versionado.
+.env
+.env.*
+!.env.example
+
+# ==========================================================================
+# Dados gerados em execucao (contem documentos e dados pessoais).
+# ==========================================================================
+# Banco SQLite e PDFs originais/finais do modulo de assinatura.
 data/
 storage/
 *.db
 *.db-wal
 *.db-shm
+*.db-journal
 
-# Build.
+# Arquivos do servidor TCP (SiCA) e downloads do cliente.
+server-files/
+client-downloads/
+
+# Logs (contem links de assinatura com token, e-mails e IPs).
+# A pasta fica no repositorio so pelo .gitkeep.
+logs/*
+!logs/.gitkeep
+*.log
+
+# ==========================================================================
+# Build e ferramentas
+# ==========================================================================
 target/
 
-# macOS.
-.DS_Store
+# IDEs
+.idea/
+*.iml
+*.iws
+.vscode/
+.settings/
+.classpath
+.project
+.factorypath
 
-# Variaveis de ambiente locais (segredos). Use .env.example como modelo.
-.env
+# Configuracao local do Claude Code
+.claude/settings.local.json
+
+# Sistema operacional
+.DS_Store
+Thumbs.db

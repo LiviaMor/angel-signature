@@ -29,7 +29,10 @@ import java.util.Map;
  *   <li>{@code TOKEN_VALIDADE_DIAS} - validade do link de assinatura (padrao 7)</li>
  *   <li>{@code BASE_URL} - URL publica do frontend, base dos links
  *       (padrao {@code http://localhost:8080})</li>
- *   <li>{@code EMAIL_PROVIDER} - {@code console} (padrao, imprime o e-mail) ou {@code resend}</li>
+ *   <li>{@code EMAIL_PROVIDER} - {@code console} (padrao, imprime o e-mail), {@code smtp}
+ *       (servidor de e-mail local, ex.: Mailpit no Docker) ou {@code resend}</li>
+ *   <li>{@code SMTP_HOST} - servidor SMTP do provedor {@code smtp} (padrao {@code localhost})</li>
+ *   <li>{@code SMTP_PORT} - porta SMTP do provedor {@code smtp} (padrao {@code 1025})</li>
  *   <li>{@code RESEND_API_KEY} - chave da API do Resend (obrigatoria se provider=resend)</li>
  *   <li>{@code EMAIL_FROM} - remetente (padrao {@code Angel Signature <onboarding@resend.dev>})</li>
  * </ul>
@@ -51,6 +54,8 @@ public final class Configuracao {
     private final String emailProvider;
     private final String resendApiKey;
     private final String emailFrom;
+    private final String smtpHost;
+    private final int smtpPorta;
     private final Path diretorioPublicacao;
     private final Path httpsKeystore;
     private final String httpsSenha;
@@ -70,6 +75,8 @@ public final class Configuracao {
         this.emailProvider = provedorEmail(valor(ambiente, "EMAIL_PROVIDER", "console"));
         this.resendApiKey = valor(ambiente, "RESEND_API_KEY", null);
         this.emailFrom = valor(ambiente, "EMAIL_FROM", "Angel Signature <onboarding@resend.dev>");
+        this.smtpHost = valor(ambiente, "SMTP_HOST", "localhost");
+        this.smtpPorta = porta(ambiente, "SMTP_PORT", 1025);
         String publicacao = valor(ambiente, "SICA_SERVER_FILES_DIR", "server-files");
         this.diretorioPublicacao = "none".equalsIgnoreCase(publicacao) ? null : Path.of(publicacao);
         String keystore = valor(ambiente, "HTTPS_KEYSTORE_PATH", null);
@@ -151,7 +158,7 @@ public final class Configuracao {
         return baseUrl;
     }
 
-    /** Provedor de e-mail: {@code console} (padrao) ou {@code resend}. */
+    /** Provedor de e-mail: {@code console} (padrao), {@code smtp} ou {@code resend}. */
     public String emailProvider() {
         return emailProvider;
     }
@@ -164,6 +171,16 @@ public final class Configuracao {
     /** Remetente dos e-mails (ex.: {@code Angel Signature <contato@seudominio.com>}). */
     public String emailFrom() {
         return emailFrom;
+    }
+
+    /** Servidor SMTP usado pelo provedor {@code smtp}. */
+    public String smtpHost() {
+        return smtpHost;
+    }
+
+    /** Porta SMTP usada pelo provedor {@code smtp}. */
+    public int smtpPorta() {
+        return smtpPorta;
     }
 
     private static String urlBase(String url) {
@@ -179,8 +196,9 @@ public final class Configuracao {
 
     private static String provedorEmail(String provedor) {
         String p = provedor.toLowerCase();
-        if (!p.equals("console") && !p.equals("resend")) {
-            throw new IllegalArgumentException("EMAIL_PROVIDER deve ser 'console' ou 'resend': " + provedor);
+        if (!p.equals("console") && !p.equals("smtp") && !p.equals("resend")) {
+            throw new IllegalArgumentException(
+                    "EMAIL_PROVIDER deve ser 'console', 'smtp' ou 'resend': " + provedor);
         }
         return p;
     }
@@ -189,6 +207,14 @@ public final class Configuracao {
     private static String valor(Map<String, String> ambiente, String nome, String padrao) {
         String v = ambiente.get(nome);
         return (v == null || v.isBlank()) ? padrao : v.trim();
+    }
+
+    private static int porta(Map<String, String> ambiente, String nome, int padrao) {
+        long n = inteiroPositivo(ambiente, nome, padrao);
+        if (n > 65535) {
+            throw new IllegalArgumentException(nome + " deve ser uma porta entre 1 e 65535: " + n);
+        }
+        return (int) n;
     }
 
     private static long inteiroPositivo(Map<String, String> ambiente, String nome, long padrao) {
