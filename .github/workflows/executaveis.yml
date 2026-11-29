@@ -1,0 +1,50 @@
+# Gera o programa do Angel Signature para macOS, Linux e Windows.
+#
+# O jpackage so cria o instalador do sistema em que roda; aqui cada sistema roda
+# numa maquina do GitHub. Para disparar: aba Actions > "Executaveis" > Run workflow
+# (ou crie uma tag v1.0.0). Os arquivos ficam em "Artifacts" na pagina da execucao.
+name: Executaveis
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  empacotar:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            nome: macos
+            comando: scripts/gerar-executavel.sh dmg
+          - os: ubuntu-latest
+            nome: linux
+            comando: scripts/gerar-executavel.sh deb
+          - os: windows-latest
+            nome: windows
+            comando: powershell -ExecutionPolicy Bypass -File scripts/gerar-executavel.ps1 -Tipo app-image
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+      # A suite roda uma vez (no Linux); o empacotamento roda nos tres sistemas.
+      - name: Testes
+        if: matrix.nome == 'linux'
+        run: mvn -B -q test
+      - name: Empacotar
+        shell: bash
+        run: ${{ matrix.comando }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AngelSignature-${{ matrix.nome }}
+          path: target/executavel/
+          if-no-files-found: error
