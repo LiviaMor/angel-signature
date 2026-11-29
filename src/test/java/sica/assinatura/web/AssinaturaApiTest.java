@@ -32,7 +32,7 @@ import sica.assinatura.email.EmailFalso;
 
 class AssinaturaApiTest {
 
-    static final String CHAVE = "chave-de-teste";
+    String sessao;
     static final String BOUNDARY = "----TesteBoundary";
 
     @TempDir
@@ -48,13 +48,14 @@ class AssinaturaApiTest {
         Configuracao cfg = new Configuracao(Map.of(
                 "SICA_DB_PATH", pasta.resolve("api.db").toString(),
                 "SICA_STORAGE_DIR", pasta.resolve("storage").toString(),
-                "ADMIN_KEY", CHAVE,
+                "ADMIN_PASSWORD", SessaoDeTeste.SENHA, "JWT_SECRET", SessaoDeTeste.SEGREDO,
                 "MAX_PDF_BYTES", "200000"));
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         email = new EmailFalso();
         AssinaturaApi.criar(cfg, email).registrar(server);
         server.start();
         base = "http://127.0.0.1:" + server.getAddress().getPort();
+        sessao = SessaoDeTeste.entrar(http, base);
     }
 
     @AfterEach
@@ -68,7 +69,7 @@ class AssinaturaApiTest {
                 .header("User-Agent", "JUnit-API")
                 .POST(BodyPublishers.ofByteArray(corpo));
         if (chave != null) {
-            b.header("X-Admin-Key", chave);
+            b.header("Cookie", chave);
         }
         return http.send(b.build(), BodyHandlers.ofString());
     }
@@ -76,7 +77,7 @@ class AssinaturaApiTest {
     private HttpResponse<String> obter(String caminho, String chave) throws Exception {
         HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(base + caminho)).GET();
         if (chave != null) {
-            b.header("X-Admin-Key", chave);
+            b.header("Cookie", chave);
         }
         return http.send(b.build(), BodyHandlers.ofString());
     }
@@ -93,7 +94,7 @@ class AssinaturaApiTest {
         String esperado = HexFormat.of()
                 .formatHex(MessageDigest.getInstance("SHA-256").digest(pdf));
 
-        HttpResponse<String> r = postar(CHAVE,
+        HttpResponse<String> r = postar(sessao,
                 MultipartTest.corpo(BOUNDARY, "Meu contrato", "qualquer.pdf", pdf));
 
         assertEquals(201, r.statusCode(), r.body());
@@ -102,7 +103,7 @@ class AssinaturaApiTest {
         String id = campo(r.body(), "id");
         assertEquals("/envelopes/" + id, r.headers().firstValue("Location").orElse(null));
 
-        HttpResponse<String> g = obter("/envelopes/" + id, CHAVE);
+        HttpResponse<String> g = obter("/envelopes/" + id, sessao);
         assertEquals(200, g.statusCode());
         assertEquals("Meu contrato", campo(g.body(), "titulo"));
         assertEquals(esperado, campo(g.body(), "sha256Original"));
@@ -116,17 +117,17 @@ class AssinaturaApiTest {
     @Test
     void listaEnvelopesDoMaisRecenteParaOMaisAntigoExigindoChave() throws Exception {
         assertEquals(401, obter("/envelopes", null).statusCode());
-        HttpResponse<String> vazio = obter("/envelopes", CHAVE);
+        HttpResponse<String> vazio = obter("/envelopes", sessao);
         assertEquals(200, vazio.statusCode());
         assertTrue(vazio.body().contains("\"envelopes\":[]"), vazio.body());
 
-        String a = campo(postar(CHAVE, MultipartTest.corpo(BOUNDARY, "Primeiro", "a.pdf",
+        String a = campo(postar(sessao, MultipartTest.corpo(BOUNDARY, "Primeiro", "a.pdf",
                 PdfsDeTeste.simples("a"))).body(), "id");
         Thread.sleep(5);
-        String b = campo(postar(CHAVE, MultipartTest.corpo(BOUNDARY, "Segundo", "b.pdf",
+        String b = campo(postar(sessao, MultipartTest.corpo(BOUNDARY, "Segundo", "b.pdf",
                 PdfsDeTeste.simples("b"))).body(), "id");
 
-        HttpResponse<String> r = obter("/envelopes", CHAVE);
+        HttpResponse<String> r = obter("/envelopes", sessao);
         assertEquals(200, r.statusCode());
         assertTrue(r.body().indexOf(b) < r.body().indexOf(a), "mais recente primeiro: " + r.body());
         assertTrue(r.body().contains("\"signatarios\":[]"));
@@ -135,7 +136,7 @@ class AssinaturaApiTest {
     @Test
     void nomeDoArquivoEnviadoNaoInfluenciaOCaminho() throws Exception {
         byte[] pdf = PdfsDeTeste.simples("x");
-        HttpResponse<String> r = postar(CHAVE,
+        HttpResponse<String> r = postar(sessao,
                 MultipartTest.corpo(BOUNDARY, "t", "../../../etc/passwd", pdf));
         assertEquals(201, r.statusCode(), r.body());
         String id = campo(r.body(), "id");
@@ -144,17 +145,18 @@ class AssinaturaApiTest {
     }
 
     @Test
-    void semChaveOuComChaveErradaRetorna401() throws Exception {
+    void semSessaoOuComSessaoInvalidaRetorna401() throws Exception {
         byte[] corpo = MultipartTest.corpo(BOUNDARY, "t", "a.pdf", PdfsDeTeste.simples("x"));
         assertEquals(401, postar(null, corpo).statusCode());
         assertEquals(401, postar("errada", corpo).statusCode());
+        assertEquals(401, postar("angel_sessao=eyJhbGciOiJub25lIn0.e30.", corpo).statusCode());
         assertEquals(401, obter("/envelopes/00000000-0000-0000-0000-000000000000", null).statusCode());
         assertEquals(401, obter("/envelopes/00000000-0000-0000-0000-000000000000", "errada").statusCode());
     }
 
     @Test
     void naoPdfRetorna400() throws Exception {
-        HttpResponse<String> r = postar(CHAVE,
+        HttpResponse<String> r = postar(sessao,
                 MultipartTest.corpo(BOUNDARY, "t", "a.pdf", "isto nao e pdf".getBytes()));
         assertEquals(400, r.statusCode());
         assertTrue(r.body().contains("\"erro\""));
@@ -162,16 +164,16 @@ class AssinaturaApiTest {
 
     @Test
     void camposAusentesRetornam400() throws Exception {
-        assertEquals(400, postar(CHAVE,
+        assertEquals(400, postar(sessao,
                 MultipartTest.corpo(BOUNDARY, null, "a.pdf", PdfsDeTeste.simples("x"))).statusCode());
-        assertEquals(400, postar(CHAVE,
+        assertEquals(400, postar(sessao,
                 MultipartTest.corpo(BOUNDARY, "titulo", null, null)).statusCode());
     }
 
     @Test
     void corpoNaoMultipartRetorna400() throws Exception {
         HttpRequest req = HttpRequest.newBuilder(URI.create(base + "/envelopes"))
-                .header("X-Admin-Key", CHAVE)
+                .header("Cookie", sessao)
                 .header("Content-Type", "application/json")
                 .POST(BodyPublishers.ofString("{}")).build();
         assertEquals(400, http.send(req, BodyHandlers.ofString()).statusCode());
@@ -181,7 +183,7 @@ class AssinaturaApiTest {
     void corpoAcimaDoLimiteRetorna413() throws Exception {
         byte[] enorme = new byte[400_000];
         System.arraycopy("%PDF-".getBytes(), 0, enorme, 0, 5);
-        HttpResponse<String> r = postar(CHAVE,
+        HttpResponse<String> r = postar(sessao,
                 MultipartTest.corpo(BOUNDARY, "t", "a.pdf", enorme));
         assertEquals(413, r.statusCode());
     }
@@ -189,40 +191,52 @@ class AssinaturaApiTest {
     @Test
     void envelopeInexistenteRetorna404() throws Exception {
         assertEquals(404,
-                obter("/envelopes/00000000-0000-0000-0000-000000000000", CHAVE).statusCode());
+                obter("/envelopes/00000000-0000-0000-0000-000000000000", sessao).statusCode());
     }
 
     @Test
     void idMalFormadoOuRotaDesconhecidaRetorna404() throws Exception {
-        assertEquals(404, obter("/envelopes/nao-e-uuid", CHAVE).statusCode());
-        assertEquals(404, obter("/envelopes/../x", CHAVE).statusCode());
-        assertEquals(404, obter("/envelopesfoo", CHAVE).statusCode());
+        assertEquals(404, obter("/envelopes/nao-e-uuid", sessao).statusCode());
+        assertEquals(404, obter("/envelopes/../x", sessao).statusCode());
+        assertEquals(404, obter("/envelopesfoo", sessao).statusCode());
     }
 
     @Test
     void metodoIncorretoRetorna405() throws Exception {
         HttpRequest put = HttpRequest.newBuilder(URI.create(base + "/envelopes"))
-                .header("X-Admin-Key", CHAVE)
+                .header("Cookie", sessao)
                 .DELETE().build();
         assertEquals(405, http.send(put, BodyHandlers.ofString()).statusCode());
         HttpRequest req = HttpRequest.newBuilder(
                         URI.create(base + "/envelopes/00000000-0000-0000-0000-000000000000"))
-                .header("X-Admin-Key", CHAVE)
+                .header("Cookie", sessao)
                 .DELETE().build();
         assertEquals(405, http.send(req, BodyHandlers.ofString()).statusCode());
     }
 
     @Test
-    void semAdminKeyOModuloNaoSobe() {
-        Configuracao semChave = new Configuracao(Map.of());
-        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
-                () -> AssinaturaApi.criar(semChave));
+    void jwtSecretCurtoImpedeASubida() {
+        Configuracao curto = new Configuracao(Map.of(
+                "SICA_DB_PATH", pasta.resolve("curto.db").toString(),
+                "SICA_STORAGE_DIR", pasta.resolve("storage-curto").toString(),
+                "JWT_SECRET", "curto"));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> AssinaturaApi.criar(curto, email));
+    }
+
+    @Test
+    void auditoriaRegistraOUsuarioQueCriouODocumento() throws Exception {
+        String id = criarEnvelope();
+        HttpResponse<String> r = obter("/envelopes/" + id + "/audit", sessao);
+        assertEquals(200, r.statusCode());
+        assertTrue(r.body().contains("\"tipo\":\"envelope.created\""), r.body());
+        assertTrue(r.body().contains("\"usuario\":\"" + SessaoDeTeste.USUARIO + "\""), r.body());
     }
 
     // ----- Etapa 2: signatarios e envio -----
 
     private String criarEnvelope() throws Exception {
-        HttpResponse<String> r = postar(CHAVE,
+        HttpResponse<String> r = postar(sessao,
                 MultipartTest.corpo(BOUNDARY, "Contrato", "a.pdf", PdfsDeTeste.simples("x")));
         assertEquals(201, r.statusCode(), r.body());
         return campo(r.body(), "id");
@@ -234,7 +248,7 @@ class AssinaturaApiTest {
                 .header("Content-Type", "application/x-www-form-urlencoded")
                 .POST(BodyPublishers.ofString(corpo));
         if (chave != null) {
-            b.header("X-Admin-Key", chave);
+            b.header("Cookie", chave);
         }
         return http.send(b.build(), BodyHandlers.ofString());
     }
@@ -246,21 +260,21 @@ class AssinaturaApiTest {
     void adicionaSignatarioEEnviaConvite() throws Exception {
         String id = criarEnvelope();
 
-        HttpResponse<String> s = form("/envelopes/" + id + "/signers", CHAVE, SIGNATARIO);
+        HttpResponse<String> s = form("/envelopes/" + id + "/signers", sessao, SIGNATARIO);
         assertEquals(201, s.statusCode(), s.body());
         assertEquals("fulano@exemplo.com", campo(s.body(), "email"));
         assertEquals("PENDING", campo(s.body(), "status"));
         assertTrue(s.body().contains("\"campo\":{\"pagina\":1,\"x\":72,\"y\":100,"
                 + "\"largura\":200,\"altura\":60}"), s.body());
 
-        HttpResponse<String> env = form("/envelopes/" + id + "/send", CHAVE, "");
+        HttpResponse<String> env = form("/envelopes/" + id + "/send", sessao, "");
         assertEquals(200, env.statusCode(), env.body());
         assertEquals("SENT", campo(env.body(), "status"));
         assertTrue(env.body().contains("\"todosEnviados\":true"), env.body());
         assertEquals(1, email.enviadas.size());
         String token = EmailFalso.token(email.enviadas.get(0));
 
-        HttpResponse<String> g = obter("/envelopes/" + id, CHAVE);
+        HttpResponse<String> g = obter("/envelopes/" + id, sessao);
         assertEquals(200, g.statusCode());
         assertTrue(g.body().contains("\"signatarios\":[{"), g.body());
         assertTrue(g.body().contains("\"tokenExpiraEm\":\""), g.body());
@@ -276,16 +290,16 @@ class AssinaturaApiTest {
         String rota = "/envelopes/" + id + "/signers";
 
         assertEquals(401, form(rota, null, SIGNATARIO).statusCode());
-        assertEquals(400, form(rota, CHAVE, "nome=A&email=a%40e.com").statusCode());
-        assertEquals(400, form(rota, CHAVE, SIGNATARIO.replace("x=72", "x=abc")).statusCode());
-        assertEquals(400, form(rota, CHAVE, SIGNATARIO.replace("pagina=1", "pagina=9")).statusCode());
-        assertEquals(400, form(rota, CHAVE, "nome=%ZZ").statusCode());
-        assertEquals(201, form(rota, CHAVE, SIGNATARIO).statusCode());
-        assertEquals(409, form(rota, CHAVE, SIGNATARIO).statusCode());
-        assertEquals(405, obter(rota, CHAVE).statusCode());
+        assertEquals(400, form(rota, sessao, "nome=A&email=a%40e.com").statusCode());
+        assertEquals(400, form(rota, sessao, SIGNATARIO.replace("x=72", "x=abc")).statusCode());
+        assertEquals(400, form(rota, sessao, SIGNATARIO.replace("pagina=1", "pagina=9")).statusCode());
+        assertEquals(400, form(rota, sessao, "nome=%ZZ").statusCode());
+        assertEquals(201, form(rota, sessao, SIGNATARIO).statusCode());
+        assertEquals(409, form(rota, sessao, SIGNATARIO).statusCode());
+        assertEquals(405, obter(rota, sessao).statusCode());
         assertEquals(404, form("/envelopes/00000000-0000-0000-0000-000000000000/signers",
-                CHAVE, SIGNATARIO).statusCode());
-        assertEquals(404, form("/envelopes/" + id + "/outra", CHAVE, "").statusCode());
+                sessao, SIGNATARIO).statusCode());
+        assertEquals(404, form("/envelopes/" + id + "/outra", sessao, "").statusCode());
     }
 
     @Test
@@ -301,7 +315,7 @@ class AssinaturaApiTest {
         corpo.append("--").append(BOUNDARY).append("--\r\n");
         HttpResponse<String> r = http.send(HttpRequest.newBuilder(
                         URI.create(base + "/envelopes/" + id + "/signers"))
-                .header("X-Admin-Key", CHAVE)
+                .header("Cookie", sessao)
                 .header("Content-Type", "multipart/form-data; boundary=" + BOUNDARY)
                 .POST(BodyPublishers.ofString(corpo.toString())).build(), BodyHandlers.ofString());
         assertEquals(201, r.statusCode(), r.body());
@@ -311,18 +325,18 @@ class AssinaturaApiTest {
     @Test
     void envioSemSignatariosRetorna409() throws Exception {
         String id = criarEnvelope();
-        assertEquals(409, form("/envelopes/" + id + "/send", CHAVE, "").statusCode());
-        assertEquals(405, obter("/envelopes/" + id + "/send", CHAVE).statusCode());
+        assertEquals(409, form("/envelopes/" + id + "/send", sessao, "").statusCode());
+        assertEquals(405, obter("/envelopes/" + id + "/send", sessao).statusCode());
         assertEquals(401, form("/envelopes/" + id + "/send", null, "").statusCode());
     }
 
     @Test
     void falhaDeEmailApareceNaRespostaDoEnvio() throws Exception {
         String id = criarEnvelope();
-        form("/envelopes/" + id + "/signers", CHAVE, SIGNATARIO);
+        form("/envelopes/" + id + "/signers", sessao, SIGNATARIO);
         email.falharPara.add("fulano@exemplo.com");
 
-        HttpResponse<String> r = form("/envelopes/" + id + "/send", CHAVE, "");
+        HttpResponse<String> r = form("/envelopes/" + id + "/send", sessao, "");
 
         assertEquals(200, r.statusCode(), r.body());
         assertTrue(r.body().contains("\"todosEnviados\":false"), r.body());

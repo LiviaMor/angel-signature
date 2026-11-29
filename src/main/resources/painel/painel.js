@@ -3,8 +3,7 @@
 /* Angel Signature — painel do emissor.
  * Todo texto vindo do servidor entra no DOM via textContent (nunca innerHTML). */
 
-const CHAVE_SESSAO = 'angel-admin-key';
-let chave = sessionStorage.getItem(CHAVE_SESSAO) || '';
+/* A sessao e um JWT num cookie HttpOnly: este script nunca ve o token. */
 let envelopes = [];
 
 const $ = (seletor, raiz = document) => raiz.querySelector(seletor);
@@ -89,12 +88,9 @@ async function erroDe(r) {
 }
 
 async function chamar(caminho, opcoes = {}) {
-  const r = await fetch(caminho, {
-    ...opcoes,
-    headers: { ...(opcoes.headers || {}), 'X-Admin-Key': chave },
-  });
+  const r = await fetch(caminho, { ...opcoes, credentials: 'same-origin' });
   if (r.status === 401) {
-    sair('Chave inválida ou expirada. Entre novamente.');
+    telaDeEntrada('Sua sessão expirou. Entre novamente.');
     throw new Error('Não autorizado.');
   }
   if (!r.ok) throw new Error(await erroDe(r));
@@ -124,7 +120,9 @@ function mensagem(elemento, texto, tipo = '') {
 
 /* ----- Entrada / saída ----- */
 
-function entrar() {
+function entrar(usuario) {
+  $('#usuario-atual').textContent = usuario ? usuario.login : '';
+  $('#usuario-atual').hidden = !usuario;
   $('#topo').hidden = false;
   $('#login').hidden = true;
   $('#app').hidden = false;
@@ -135,45 +133,52 @@ function entrar() {
   carregarEnvelopes();
 }
 
-function sair(aviso) {
-  chave = '';
-  sessionStorage.removeItem(CHAVE_SESSAO);
+function telaDeEntrada(aviso) {
   $('#topo').hidden = true;
   $('#app').hidden = true;
   $('#abas').hidden = true;
   $('#sair').hidden = true;
+  $('#usuario-atual').hidden = true;
   $('#login').hidden = false;
-  $('#chave').value = '';
+  $('#login-senha').value = '';
   mensagem($('#erro-login'), aviso || '', 'erro');
 }
 
-/** A chave vale se o servidor nao responder 401 (ele pode estar sem o SiCA TCP, o que da 502). */
-async function chaveValida(candidata) {
-  const r = await fetch('/api/list', { headers: { 'X-Admin-Key': candidata } });
-  return r.status !== 401;
+async function sair() {
+  try {
+    await fetch('/auth/logout', { method: 'POST', credentials: 'same-origin' });
+  } catch { /* a sessao expira sozinha */ }
+  telaDeEntrada('');
 }
 
 $('#form-login').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const tentativa = $('#chave').value.trim();
-  if (!tentativa) {
-    mensagem($('#erro-login'), 'Informe a chave de administrador.', 'erro');
+  const login = $('#login-usuario').value.trim();
+  const senha = $('#login-senha').value;
+  if (!login || !senha) {
+    mensagem($('#erro-login'), 'Informe usuário e senha.', 'erro');
     return;
   }
   try {
-    if (!(await chaveValida(tentativa))) {
-      mensagem($('#erro-login'), 'Chave de administrador inválida.', 'erro');
+    const r = await fetch('/auth/login', {
+      method: 'POST',
+      credentials: 'same-origin',
+      body: new URLSearchParams({ login, senha }),
+    });
+    $('#login-senha').value = '';
+    if (!r.ok) {
+      mensagem($('#erro-login'), r.status === 429
+        ? 'Muitas tentativas. Aguarde um minuto e tente novamente.'
+        : 'Usuário ou senha inválidos.', 'erro');
       return;
     }
-    chave = tentativa;
-    sessionStorage.setItem(CHAVE_SESSAO, chave);
     mensagem($('#erro-login'), '');
-    entrar();
+    entrar(await r.json());
   } catch {
     mensagem($('#erro-login'), 'Não foi possível contatar o servidor.', 'erro');
   }
 });
-$('#sair').addEventListener('click', () => sair(''));
+$('#sair').addEventListener('click', () => sair());
 
 /* ----- Abas ----- */
 
@@ -499,6 +504,7 @@ function desenharDetalhe(painel, env, eventos) {
     const quem = ev.signerId && nomes[ev.signerId] ? nomes[ev.signerId] : null;
     const meta = [dataHora(ev.ocorridoEm)];
     if (quem) meta.push('Signatário: ' + quem);
+    if (ev.usuario) meta.push('Usuário: ' + ev.usuario);
     if (ev.ip) meta.push('IP ' + ev.ip);
     if (ev.userAgent) meta.push(ev.userAgent);
     return el('li', { class: classe },
@@ -532,6 +538,7 @@ function desenharDetalhe(painel, env, eventos) {
 /* ----- Início ----- */
 
 novoSignatario();
-if (chave) {
-  chaveValida(chave).then((ok) => (ok ? entrar() : sair(''))).catch(() => sair(''));
-}
+// Se ja houver sessao valida (cookie), entra direto.
+fetch('/auth/me', { credentials: 'same-origin' })
+  .then((r) => (r.ok ? r.json().then(entrar) : telaDeEntrada('')))
+  .catch(() => telaDeEntrada(''));

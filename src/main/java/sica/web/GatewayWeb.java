@@ -14,7 +14,6 @@ import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 
 import sica.assinatura.config.Configuracao;
-import sica.assinatura.seguranca.Hashes;
 import sica.assinatura.web.AssinaturaApi;
 import sica.common.Protocolo;
 
@@ -46,38 +45,65 @@ public class GatewayWeb {
         this.tcp = new SicaTcpClient(hostTcp, portaTcp);
     }
 
-    /** Registra as rotas e inicia o servidor HTTP (ou HTTPS, se configurado). */
-    public void iniciar() throws IOException {
+    /**
+     * Sobe os dois servidores HTTP (ou HTTPS, se configurado):
+     * <ul>
+     *   <li><b>interno</b> ({@code portaInterna}, endereco {@code PAINEL_ENDERECO}, padrao
+     *       {@code 127.0.0.1}): painel, login, envelopes e compartilhamento do SiCA;</li>
+     *   <li><b>publico</b> ({@code portaHttp}, todas as interfaces): somente a pagina do
+     *       signatario, a verificacao e os termos.</li>
+     * </ul>
+     * Assim a internet so alcanca o que o signatario precisa; o painel fica na rede da empresa.
+     */
+    public void iniciar(int portaInterna) throws IOException {
         Configuracao config = Configuracao.doAmbiente();
-        HttpServer server = ServidorHttp.criar(new InetSocketAddress(portaHttp),
+        boolean https = config.https();
+        AssinaturaApi api = criarAssinatura(config);
+
+        HttpServer interno = ServidorHttp.criar(
+                new InetSocketAddress(config.painelEndereco(), portaInterna),
                 config.httpsKeystore(), config.httpsSenha());
-        boolean https = config.httpsKeystore() != null;
-        PainelWeb.registrar(server);
-        server.createContext("/api/list", protegida(config, this::rotaListar));
-        server.createContext("/api/upload", protegida(config, this::rotaUpload));
-        server.createContext("/api/download", protegida(config, this::rotaDownload));
-        registrarAssinatura(server, config);
-        server.setExecutor(null); // executor padrao
-        server.start();
+        PainelWeb.registrar(interno);
+        interno.createContext("/api/list", protegida(api, this::rotaListar));
+        interno.createContext("/api/upload", protegida(api, this::rotaUpload));
+        interno.createContext("/api/download", protegida(api, this::rotaDownload));
+
+        HttpServer publico = ServidorHttp.criar(new InetSocketAddress(portaHttp),
+                config.httpsKeystore(), config.httpsSenha());
+        PainelWeb.registrarPublico(publico);
+
+        if (api != null) {
+            api.registrarInterno(interno);
+            api.registrarPublico(publico);
+        }
+        interno.setExecutor(null); // executor padrao
+        publico.setExecutor(null);
+        interno.start();
+        publico.start();
         if (!https) {
             System.out.println("[Gateway] AVISO: HTTPS desativado (HTTPS_KEYSTORE_PATH nao definido);"
                     + " a comunicacao nao e cifrada. Use apenas em desenvolvimento.");
         }
-        System.out.println("[Gateway] Interface web em " + (https ? "https" : "http")
+        String esquema = https ? "https" : "http";
+        System.out.println("[Gateway] Painel interno em " + esquema + "://localhost:" + portaInterna
+                + " (escutando em " + config.painelEndereco() + ")");
+        System.out.println("[Gateway] Paginas publicas (assinatura e /verify) em " + esquema
                 + "://localhost:" + portaHttp);
     }
 
     /**
-     * Exige o cabecalho {@code X-Admin-Key} nas rotas do SiCA quando {@code ADMIN_KEY}
-     * esta definida. Sem a variavel, o comportamento original (aberto) e mantido,
-     * somente para desenvolvimento local.
+     * Exige sessao de emissor nas rotas do SiCA. Se o modulo de assinatura (que
+     * faz o login) nao subiu, as rotas ficam fechadas (503), nunca abertas.
      */
-    private HttpHandler protegida(Configuracao config, HttpHandler interno) {
+    private HttpHandler protegida(AssinaturaApi api, HttpHandler interno) {
         return ex -> {
-            String chave = config.adminKey();
-            if (chave != null
-                    && !Hashes.iguaisConstante(ex.getRequestHeaders().getFirst("X-Admin-Key"), chave)) {
-                responder(ex, 401, "text/plain", "Chave de administrador ausente ou invalida.".getBytes());
+            if (api == null) {
+                responder(ex, 503, "text/plain", "Login indisponivel; verifique o log do gateway.".getBytes());
+                ex.close();
+                return;
+            }
+            if (api.autenticacao().autenticar(ex) == null) {
+                responder(ex, 401, "text/plain", "Sessao ausente ou expirada.".getBytes());
                 ex.close();
                 return;
             }
@@ -86,22 +112,18 @@ public class GatewayWeb {
     }
 
     /**
-     * Registra as rotas do modulo de assinatura (/envelopes...), somente se a
-     * variavel de ambiente {@code ADMIN_KEY} estiver definida. Sem ela, o
-     * gateway funciona exatamente como antes. Falhas do modulo nao derrubam o
-     * SiCA: sao registradas e o modulo fica desativado.
+     * Prepara o modulo de assinatura e o login. Uma falha e registrada no log e
+     * devolve {@code null}: o gateway sobe, mas as rotas internas ficam fechadas.
      */
-    private void registrarAssinatura(HttpServer server, Configuracao config) {
+    private static AssinaturaApi criarAssinatura(Configuracao config) {
         try {
-            if (config.adminKey() == null) {
-                System.out.println("[Gateway] Modulo de assinatura desativado (ADMIN_KEY nao definida).");
-                return;
-            }
-            AssinaturaApi.criar(config).registrar(server);
+            AssinaturaApi api = AssinaturaApi.criar(config);
             System.out.println("[Gateway] Modulo de assinatura ativo (/envelopes, e-mail: "
                     + config.emailProvider() + ").");
+            return api;
         } catch (Exception e) {
             System.err.println("[Gateway] Modulo de assinatura desativado: " + e.getMessage());
+            return null;
         }
     }
 
@@ -318,6 +340,7 @@ public class GatewayWeb {
         int portaHttp = args.length > 0 ? Integer.parseInt(args[0]) : 8080;
         String hostTcp = args.length > 1 ? args[1] : Protocolo.HOST_PADRAO;
         int portaTcp = args.length > 2 ? Integer.parseInt(args[2]) : Protocolo.PORTA_PADRAO;
-        new GatewayWeb(portaHttp, hostTcp, portaTcp).iniciar();
+        int portaInterna = args.length > 3 ? Integer.parseInt(args[3]) : portaHttp + 1;
+        new GatewayWeb(portaHttp, hostTcp, portaTcp).iniciar(portaInterna);
     }
 }

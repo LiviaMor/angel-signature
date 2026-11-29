@@ -132,6 +132,10 @@ Status do signatário: `PENDING → VIEWED → SIGNED` (ou `DECLINED`).
 Rotas do emissor protegidas por uma **chave de administrador** em variável de
 ambiente (`ADMIN_KEY`, cabeçalho `X-Admin-Key`).
 
+> **Atualização:** a chave única foi substituída por **login com usuário e senha e sessão
+> em JWT** (cookie `HttpOnly`), e o painel passou a ficar num servidor interno separado das
+> páginas públicas. Detalhes na seção Segurança do README.
+
 ---
 
 ## 7. Regras de segurança

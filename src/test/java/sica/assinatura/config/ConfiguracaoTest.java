@@ -19,7 +19,10 @@ class ConfiguracaoTest {
         assertEquals("https://freetsa.org/tsr", c.urlTsa());
         assertEquals(20L * 1024 * 1024, c.maxPdfBytes());
         assertEquals(7, c.tokenValidadeDias());
-        assertNull(c.adminKey());
+        assertEquals("admin", c.adminUsuario());
+        assertNull(c.adminSenhaInicial());
+        assertNull(c.jwtSecret());
+        assertEquals(30, c.sessaoMinutos());
         assertNull(c.caminhoCertificado());
         assertNull(c.senhaCertificado());
         assertEquals("http://localhost:8080", c.baseUrl());
@@ -61,14 +64,16 @@ class ConfiguracaoTest {
     void leValoresDoAmbiente() {
         Configuracao c = new Configuracao(Map.of(
                 "SICA_DB_PATH", "/tmp/x.db",
-                "ADMIN_KEY", "segredo",
+                "ADMIN_USER", "livia",
+                "SESSAO_MINUTOS", "15",
                 "SIGNING_CERT_PATH", "/tmp/s.p12",
                 "SIGNING_CERT_PASSWORD", "senha",
                 "MAX_PDF_BYTES", "1000",
                 "TOKEN_VALIDADE_DIAS", "3"));
 
         assertEquals(Path.of("/tmp/x.db"), c.caminhoBanco());
-        assertEquals("segredo", c.adminKey());
+        assertEquals("livia", c.adminUsuario());
+        assertEquals(15, c.sessaoMinutos());
         assertEquals("/tmp/s.p12", c.caminhoCertificado());
         assertEquals("senha", c.senhaCertificado());
         assertEquals(1000L, c.maxPdfBytes());
@@ -77,10 +82,16 @@ class ConfiguracaoTest {
 
     @Test
     void valorEmBrancoContaComoAusente() {
-        Configuracao c = new Configuracao(Map.of("ADMIN_KEY", "   ", "TSA_URL", ""));
+        Configuracao c = new Configuracao(Map.of("JWT_SECRET", "   ", "TSA_URL", ""));
 
-        assertNull(c.adminKey());
+        assertNull(c.jwtSecret());
         assertEquals("https://freetsa.org/tsr", c.urlTsa());
+    }
+
+    @Test
+    void rejeitaSessaoLongaDemais() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new Configuracao(Map.of("SESSAO_MINUTOS", "721")));
     }
 
     @Test

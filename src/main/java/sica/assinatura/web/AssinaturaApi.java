@@ -24,7 +24,11 @@ import sica.assinatura.pdf.CertificadoAssinatura;
 import sica.assinatura.pdf.ClienteTsaHttp;
 import sica.assinatura.pdf.SeloPades;
 import sica.assinatura.repositorio.Banco;
-import sica.assinatura.seguranca.Hashes;
+import sica.assinatura.modelo.Usuario;
+import sica.assinatura.seguranca.Ator;
+import sica.assinatura.seguranca.Senhas;
+import sica.assinatura.seguranca.TokenSessao;
+import sica.assinatura.servico.AutenticacaoServico;
 import sica.assinatura.servico.AssinaturaServico;
 import sica.assinatura.servico.ConflitoException;
 import sica.assinatura.servico.EnvelopeServico;
@@ -39,7 +43,7 @@ import sica.assinatura.util.Json;
 /**
  * Rotas HTTP do modulo de assinatura, registradas em um {@link HttpServer}.
  *
- * <h2>Rotas do emissor (exigem o cabecalho {@code X-Admin-Key})</h2>
+ * <h2>Rotas do emissor (exigem sessao: cookie JWT emitido em {@code /auth/login})</h2>
  * <ul>
  *   <li>{@code POST /envelopes} &rarr; multipart com {@code titulo} e {@code arquivo} (PDF);
  *       responde 201 com o envelope e seu SHA-256.</li>
@@ -70,6 +74,8 @@ public final class AssinaturaApi {
     /** Limites por IP nas rotas publicas do signatario (por minuto). */
     private static final int LIMITE_GERAL_POR_MINUTO = 120;
     private static final int LIMITE_ESCRITA_POR_MINUTO = 10;
+    /** Tentativas de login por IP por minuto. */
+    private static final int LIMITE_LOGIN_POR_MINUTO = 10;
 
     private final Configuracao config;
     private final EnvelopeServico envelopes;
@@ -77,10 +83,13 @@ public final class AssinaturaApi {
     private final FinalizacaoServico finalizacao;
     private final SignatarioApi signatarioApi;
     private final VerificacaoApi verificacaoApi;
+    private final AutenticacaoApi autenticacao;
 
     AssinaturaApi(Configuracao config, EnvelopeServico envelopes, SignatarioServico signatarios,
-            FinalizacaoServico finalizacao, SignatarioApi signatarioApi, VerificacaoApi verificacaoApi) {
+            FinalizacaoServico finalizacao, SignatarioApi signatarioApi, VerificacaoApi verificacaoApi,
+            AutenticacaoApi autenticacao) {
         this.config = config;
+        this.autenticacao = autenticacao;
         this.envelopes = envelopes;
         this.signatarios = signatarios;
         this.finalizacao = finalizacao;
@@ -91,8 +100,8 @@ public final class AssinaturaApi {
     /**
      * Prepara o modulo com o provedor de e-mail definido na configuracao.
      *
-     * @throws IllegalStateException se {@code ADMIN_KEY} nao estiver configurada, ou
-     *                               se o provedor de e-mail estiver incompleto
+     * @throws IllegalStateException se o provedor de e-mail estiver incompleto
+     * @throws IllegalArgumentException se {@code JWT_SECRET} for curto demais
      */
     public static AssinaturaApi criar(Configuracao config) throws IOException, SQLException {
         return criar(config, EmailSenders.criar(config));
@@ -107,9 +116,6 @@ public final class AssinaturaApi {
     /** Variante que permite ajustar os limites de taxa (usada nos testes). */
     static AssinaturaApi criar(Configuracao config, EmailSender email, int limiteGeral,
                                int limiteEscrita) throws IOException, SQLException {
-        if (config.adminKey() == null) {
-            throw new IllegalStateException("ADMIN_KEY nao configurada.");
-        }
         Banco banco = new Banco(config.caminhoBanco());
         banco.inicializar();
         java.nio.file.Files.createDirectories(config.diretorioStorage());
@@ -126,7 +132,36 @@ public final class AssinaturaApi {
         VerificacaoApi verificacaoApi = new VerificacaoApi(
             new VerificacaoServico(banco, config.carimboAtivo()),
             config.maxPdfBytes());
-        return new AssinaturaApi(config, envelopes, signatarios, finalizacao, signatarioApi, verificacaoApi);
+        AutenticacaoApi autenticacao = new AutenticacaoApi(criarAutenticacao(config, banco),
+                config.https(), new LimitadorTaxa(LIMITE_LOGIN_POR_MINUTO, 60_000));
+        return new AssinaturaApi(config, envelopes, signatarios, finalizacao, signatarioApi,
+                verificacaoApi, autenticacao);
+    }
+
+    /**
+     * Monta o login: segredo do JWT (ou um aleatorio, com aviso) e o primeiro
+     * administrador, se o banco ainda nao tiver usuarios.
+     */
+    private static AutenticacaoServico criarAutenticacao(Configuracao config, Banco banco)
+            throws SQLException {
+        String segredo = config.jwtSecret();
+        if (segredo == null) {
+            segredo = Senhas.gerarAleatoria() + Senhas.gerarAleatoria();
+            System.out.println("[Auth] AVISO: JWT_SECRET nao definido; usando um segredo aleatorio."
+                    + " As sessoes terminam quando o gateway reinicia.");
+        }
+        AutenticacaoServico servico = new AutenticacaoServico(banco,
+                new TokenSessao(segredo, java.time.Duration.ofMinutes(config.sessaoMinutos())));
+        String gerada = servico.garantirAdminInicial(config.adminUsuario(), config.adminSenhaInicial());
+        if (gerada != null) {
+            // Unica vez em que a senha aparece: o banco so guarda o hash.
+            System.out.println("[Auth] Primeiro acesso: usuario '" + config.adminUsuario()
+                    + "', senha '" + gerada + "'. Anote-a; ela nao sera mostrada de novo.");
+        } else if (config.adminSenhaInicial() != null) {
+            System.out.println("[Auth] Usuario inicial: " + config.adminUsuario()
+                    + " (senha de ADMIN_PASSWORD, usada so na criacao).");
+        }
+        return servico;
     }
 
     /**
@@ -155,11 +190,31 @@ public final class AssinaturaApi {
         return new SeloPades(cert, carimbo);
     }
 
-    /** Registra as rotas do emissor e do signatario no servidor HTTP. */
+    /** Registra todas as rotas (internas e publicas) no mesmo servidor. Usado nos testes. */
     public void registrar(HttpServer server) {
+        registrarInterno(server);
+        signatarioApi.registrar(server);
+    }
+
+    /**
+     * Rotas da rede interna: login, envelopes do emissor e verificacao (o painel
+     * a usa no rodape). Nunca devem ficar acessiveis pela internet.
+     */
+    public void registrarInterno(HttpServer server) {
+        autenticacao.registrar(server);
         server.createContext("/envelopes", this::tratarEnvelopes);
+        verificacaoApi.registrar(server);
+    }
+
+    /** Rotas publicas: pagina e API do signatario e verificacao do PDF final. */
+    public void registrarPublico(HttpServer server) {
         signatarioApi.registrar(server);
         verificacaoApi.registrar(server);
+    }
+
+    /** Autenticacao do emissor, para proteger outras rotas internas (ex.: SiCA). */
+    public AutenticacaoApi autenticacao() {
+        return autenticacao;
     }
 
     private void tratarEnvelopes(HttpExchange ex) throws IOException {
@@ -170,50 +225,13 @@ public final class AssinaturaApi {
                 Http.erro(ex, 404, "Rota nao encontrada.");
                 return;
             }
-            if (!autorizado(ex)) {
-                Http.erro(ex, 401, "Chave de administrador ausente ou invalida.");
+            Usuario usuario = autenticacao.autenticar(ex);
+            if (usuario == null) {
+                Http.erro(ex, 401, "Sessao ausente ou expirada. Entre novamente.");
                 return;
             }
-
-            if (caminho.equals("/envelopes")) {
-                if ("GET".equals(ex.getRequestMethod())) {
-                    listarEnvelopes(ex);
-                    return;
-                }
-                Http.exigirMetodo(ex, "POST");
-                criarEnvelope(ex);
-                return;
-            }
-            Matcher m = ROTA_ENVELOPE.matcher(caminho);
-            if (!m.matches()) {
-                Http.erro(ex, 404, "Rota nao encontrada.");
-                return;
-            }
-            String id = m.group(1).toLowerCase(Locale.ROOT);
-            String acao = m.group(2);
-            if (acao == null) {
-                Http.exigirMetodo(ex, "GET");
-                consultarEnvelope(ex, id);
-            } else if (acao.equals("signers")) {
-                Http.exigirMetodo(ex, "POST");
-                adicionarSignatario(ex, id);
-            } else if (acao.equals("send")) {
-                Http.exigirMetodo(ex, "POST");
-                enviarConvites(ex, id);
-            } else if (acao.equals("finalize")) {
-                Http.exigirMetodo(ex, "POST");
-                Http.lerCorpo(ex, LIMITE_FORMULARIO);
-                Envelope e = finalizacao.finalizar(id, Http.ipOrigem(ex), Http.userAgent(ex));
-                Http.json(ex, 200, paraJson(e, signatarios.listar(id)));
-            } else if (acao.equals("download")) {
-                Http.exigirMetodo(ex, "GET");
-                ex.getResponseHeaders().set("Content-Disposition",
-                        "attachment; filename=\"" + id + "-assinado.pdf\"");
-                Http.bytes(ex, 200, "application/pdf", finalizacao.pdfFinal(id));
-            } else {
-                Http.exigirMetodo(ex, "GET");
-                auditoria(ex, id);
-            }
+            // Todo evento de auditoria desta requisicao registra o login do emissor.
+            Ator.executarComo(usuario.login(), () -> despachar(ex, caminho));
         } catch (Http.MetodoNaoPermitidoException e) {
             Http.erro(ex, 405, "Metodo nao permitido.");
         } catch (ValidacaoException e) {
@@ -231,6 +249,48 @@ public final class AssinaturaApi {
             Http.erro(ex, 500, "Erro interno.");
         } finally {
             ex.close();
+        }
+    }
+
+    private void despachar(HttpExchange ex, String caminho) throws Exception {
+        if (caminho.equals("/envelopes")) {
+            if ("GET".equals(ex.getRequestMethod())) {
+                listarEnvelopes(ex);
+                return;
+            }
+            Http.exigirMetodo(ex, "POST");
+            criarEnvelope(ex);
+            return;
+        }
+        Matcher m = ROTA_ENVELOPE.matcher(caminho);
+        if (!m.matches()) {
+            Http.erro(ex, 404, "Rota nao encontrada.");
+            return;
+        }
+        String id = m.group(1).toLowerCase(Locale.ROOT);
+        String acao = m.group(2);
+        if (acao == null) {
+            Http.exigirMetodo(ex, "GET");
+            consultarEnvelope(ex, id);
+        } else if (acao.equals("signers")) {
+            Http.exigirMetodo(ex, "POST");
+            adicionarSignatario(ex, id);
+        } else if (acao.equals("send")) {
+            Http.exigirMetodo(ex, "POST");
+            enviarConvites(ex, id);
+        } else if (acao.equals("finalize")) {
+            Http.exigirMetodo(ex, "POST");
+            Http.lerCorpo(ex, LIMITE_FORMULARIO);
+            Envelope e = finalizacao.finalizar(id, Http.ipOrigem(ex), Http.userAgent(ex));
+            Http.json(ex, 200, paraJson(e, signatarios.listar(id)));
+        } else if (acao.equals("download")) {
+            Http.exigirMetodo(ex, "GET");
+            ex.getResponseHeaders().set("Content-Disposition",
+                    "attachment; filename=\"" + id + "-assinado.pdf\"");
+            Http.bytes(ex, 200, "application/pdf", finalizacao.pdfFinal(id));
+        } else {
+            Http.exigirMetodo(ex, "GET");
+            auditoria(ex, id);
         }
     }
 
@@ -308,16 +368,10 @@ public final class AssinaturaApi {
                     "userAgent", Json.texto(e.userAgent()),
                     "sha256Documento", Json.texto(e.sha256Documento()),
                     "detalhe", Json.texto(e.detalhe()),
-                    "ocorridoEm", Json.texto(e.ocorridoEm())));
+                    "ocorridoEm", Json.texto(e.ocorridoEm()),
+                    "usuario", Json.texto(e.usuario())));
         }
         Http.json(ex, 200, Json.objeto("envelopeId", Json.texto(id), "eventos", Json.lista(itens)));
-    }
-
-    // ----- Seguranca -----
-
-    private boolean autorizado(HttpExchange ex) {
-        String enviada = ex.getRequestHeaders().getFirst("X-Admin-Key");
-        return Hashes.iguaisConstante(enviada, config.adminKey());
     }
 
     // ----- Entrada -----

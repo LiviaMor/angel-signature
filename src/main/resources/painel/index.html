@@ -20,6 +20,7 @@
         <button type="button" role="tab" class="aba" data-aba="assinaturas" aria-selected="false">Assinaturas</button>
         <button type="button" role="tab" class="aba" data-aba="auditoria" aria-selected="false">Auditoria</button>
       </nav>
+      <span id="usuario-atual" class="sub" hidden></span>
       <button type="button" id="sair" class="botao ghost sm" hidden>Sair</button>
     </div>
   </header>
@@ -32,11 +33,15 @@
       <div class="cartao estreito">
         <div class="cartao-topo">
           <h1 id="t-login" class="titulo">Acesso do emissor</h1>
-          <p class="sub">Informe a chave de administrador para gerenciar arquivos e documentos.</p>
+          <p class="sub">Entre com seu usuário e senha para gerenciar arquivos e documentos.</p>
         </div>
         <form id="form-login" class="cartao-corpo" novalidate>
-          <label class="rotulo" for="chave">Chave de administrador</label>
-          <input id="chave" class="campo" type="password" autocomplete="off" required>
+          <label class="rotulo" for="login-usuario">Usuário</label>
+          <input id="login-usuario" class="campo" type="text" autocomplete="username"
+                 maxlength="64" required>
+          <label class="rotulo" for="login-senha">Senha</label>
+          <input id="login-senha" class="campo" type="password" autocomplete="current-password"
+                 maxlength="256" required>
           <p id="erro-login" class="msg erro" role="alert" hidden></p>
           <button type="submit" class="botao">Entrar</button>
         </form>

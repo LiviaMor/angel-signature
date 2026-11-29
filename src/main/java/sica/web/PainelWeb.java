@@ -13,8 +13,11 @@ import com.sun.net.httpserver.HttpServer;
  * Serve o painel do emissor (arquivos estaticos em {@code resources/painel}).
  *
  * <p>O painel e HTML, CSS e JavaScript puros. Ele nao tem segredo algum: toda
- * operacao passa pelas rotas protegidas por {@code X-Admin-Key}, que o usuario
- * informa na tela de entrada.</p>
+ * operacao passa pelas rotas protegidas pela sessao do emissor (cookie JWT
+ * emitido em {@code /auth/login}).</p>
+ *
+ * <p>O servidor publico recebe so o necessario para as paginas do signatario e da
+ * verificacao (termos, logo e CSS); a raiz {@code /} redireciona para {@code /verify}.</p>
  */
 final class PainelWeb {
 
@@ -35,6 +38,25 @@ final class PainelWeb {
                 "/painel/angel-signature.png", new Recurso("angel-signature.png", "image/png"),
                 "/termos", new Recurso("termos.html", "text/html; charset=utf-8"));
         server.createContext("/", ex -> tratar(ex, recursos));
+    }
+
+    /** Recursos do servidor publico: sem o painel, que fica so na rede interna. */
+    static void registrarPublico(HttpServer server) {
+        Map<String, Recurso> recursos = Map.of(
+                "/painel/painel.css", new Recurso("painel.css", "text/css; charset=utf-8"),
+                "/painel/logo.png", new Recurso("logo.png", "image/png"),
+                "/painel/angel-signature.png", new Recurso("angel-signature.png", "image/png"),
+                "/termos", new Recurso("termos.html", "text/html; charset=utf-8"));
+        server.createContext("/", ex -> {
+            String caminho = ex.getRequestURI().getPath();
+            if ("GET".equals(ex.getRequestMethod()) && ("/".equals(caminho) || "/index.html".equals(caminho))) {
+                ex.getResponseHeaders().set("Location", "/verify");
+                ex.sendResponseHeaders(302, -1);
+                ex.close();
+                return;
+            }
+            tratar(ex, recursos);
+        });
     }
 
     private record Recurso(String arquivo, String tipo) {

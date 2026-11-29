@@ -51,8 +51,22 @@ ou mais pessoas assinarem pelo navegador, sem instalar nada e sem criar conta:
    **carimbo de tempo** (RFC 3161).
 4. O PDF final é enviado por e-mail a todos e publicado no servidor de arquivos
    do SiCA, onde pode ser listado e baixado.
-5. O PDF final pode ser conferido na página pública `/verify`, que verifica
-   o registro do arquivo, seu hash SHA-256 e a integridade do selo digital.
+5. **Qualquer pessoa** pode conferir o PDF final na página **pública** `/verify`, sem
+   login: ela verifica o registro do arquivo, seu hash SHA-256 e a integridade do selo
+   digital.
+
+### O que é público e o que é interno
+
+| Parte | Quem usa | Login? | Onde fica |
+|---|---|---|---|
+| **Painel** (Compartilhamento, Assinaturas, Auditoria) | Funcionário da empresa | **Sim**: usuário e senha | Porta **8081**, só na rede interna |
+| **Página de assinatura** (`/assinar/{token}`) | Signatário | Não: o link único do e-mail é a credencial | Porta **8080**, pública |
+| **Verificação** (`/verify`) | Qualquer pessoa | **Não** | Porta **8080**, pública |
+
+O sistema continua **assinando**: o funcionário cria o documento e envia os convites
+pelo painel (8081), e o signatário assina pelo link (8080). Quem abre só
+`localhost:8080`, sem o link, é levado para a verificação, porque o painel não fica na
+porta pública.
 
 Tudo usa ferramentas **gratuitas**. O certificado digital usado é **de teste
 (autoassinado)**; trocar por um certificado **A1 ICP-Brasil** real é apenas
@@ -62,8 +76,8 @@ configuração, sem alterar código.
 
 ## Painel web
 
-Ao abrir `http://localhost:8080`, o emissor informa a **chave de administrador**
-(`ADMIN_KEY`) e acessa três áreas:
+O painel fica na **rede interna** (`http://localhost:8081`). O emissor entra com
+**usuário e senha** e acessa três áreas:
 
 | Área | O que faz |
 |---|---|
@@ -87,9 +101,10 @@ na página por `textContent`, e a política CSP bloqueia scripts e estilos inlin
 
 ## Verificação pública
 
-A página `/verify` permite conferir um PDF finalizado pelo Angel Signature **sem
-informar a chave do emissor**. Basta selecionar o PDF e clicar em **Verificar
-documento**. O resultado mostra autenticidade, integridade, registro, título e
+A página `/verify` é **pública**: qualquer pessoa (o signatário, a outra parte do
+contrato, um auditor) confere um PDF finalizado pelo Angel Signature **sem login**. Ela
+fica na porta pública (`http://localhost:8080/verify`) e também é acessível pelo rodapé
+do painel. Basta selecionar o PDF e clicar em **Verificar documento**. O resultado mostra autenticidade, integridade, registro, título e
 identificador do envelope, hash SHA-256 e dados do carimbo de tempo, quando presente.
 
 O servidor calcula o hash do arquivo enviado e o compara com o `sha256Final`
@@ -126,14 +141,14 @@ evidências** registrado pelo serviço:
 
 ```
  Navegador (signatário)          Emissor (painel web / curl)
-   /assinar/{token}                 X-Admin-Key
+   /assinar/{token}                 login + cookie JWT
    /verify (público)
-        │  HTTP(S)                       │  HTTP(S)
+        │  porta pública 8080            │  porta interna 8081 (só rede da empresa)
         ▼                                ▼
  ┌──────────────────────────────────────────────────────┐
  │              GatewayWeb (HTTP(S), Java)              │
- │   /sign/...  (signatário)     /envelopes/... (emissor)│
- │   /verify    (verificação pública)                   │
+ │   público: /assinar, /sign, /verify, /termos         │
+ │   interno: painel, /auth, /envelopes, /api           │
  │                                                      │
  │   sica.assinatura                                    │
  │   ├── servico     regras: envelope, assinatura,      │
@@ -153,11 +168,17 @@ evidências** registrado pelo serviço:
                                       Servidor SiCA / Cliente CLI
 ```
 
-O núcleo TCP do SiCA continua intacto. O módulo de assinatura é ativado no
-`GatewayWeb` somente quando a variável `ADMIN_KEY` está definida.
-O `GatewayWeb` também serve o painel (`PainelWeb`) e protege as rotas do SiCA
-(`/api/*`) com a mesma chave. A rota `/verify` é pública e não exige
-`X-Admin-Key`, desde que o módulo de assinatura esteja ativado.
+O `GatewayWeb` sobe **dois servidores HTTP**:
+
+- **Público** (porta 8080, todas as interfaces): só o que o signatário precisa, ou seja,
+  a página e a API de assinatura (`/assinar`, `/sign`), a verificação (`/verify`) e os
+  termos. A raiz `/` redireciona para `/verify`. É a única porta que vai para a internet.
+- **Interno** (porta 8081, endereço `PAINEL_ENDERECO`, padrão `127.0.0.1`): painel, login
+  (`/auth`), envelopes do emissor (`/envelopes`) e compartilhamento do SiCA (`/api`). Fica
+  na rede da empresa, e toda rota exige **sessão de usuário** (JWT em cookie).
+
+Se o módulo de assinatura não subir (por exemplo, `JWT_SECRET` curto demais), as rotas
+internas respondem 503: elas nunca ficam abertas sem login.
 
 ---
 
@@ -224,8 +245,14 @@ porque elas usam as mesmas portas.
 
 | Link | Para quê |
 |---|---|
-| **http://localhost:8080** | **Angel Signature**: painel do emissor, página de assinatura e verificação (`/verify`) |
+| **http://localhost:8081** | **Painel do emissor** (interno): login com usuário e senha |
+| **http://localhost:8080** | **Páginas públicas**: assinatura (link do e-mail) e verificação (`/verify`) |
 | **http://localhost:8025** | **Caixa de entrada dos e-mails (Mailpit)**: para conferir se os convites e o PDF final foram enviados e abrir o link de assinatura |
+
+Se o `.env` tiver `HTTPS_KEYSTORE_PATH` definido, as duas portas usam **HTTPS**: abra
+`https://localhost:8081` e `https://localhost:8080` (o navegador avisa sobre o certificado
+de teste; aceite o aviso ou importe `certs/ac-teste.crt`). Com HTTPS ligado, `http://` não
+responde.
 
 O link dos e-mails só funciona quando o Mailpit está rodando. Ele sobe sozinho com o
 Docker; sem Docker, veja a opção B abaixo.
@@ -247,7 +274,7 @@ Na primeira vez demora alguns minutos (baixa as imagens e compila o projeto). Es
 quando aparecer:
 
 ```
-gateway-1  | [Gateway] Interface web em http://localhost:8080
+gateway-1  | [Gateway] Paginas publicas (assinatura e /verify) em http://localhost:8080
 ```
 
 Sobem três serviços. A web roda em **HTTP** (ambiente local); o canal entre o gateway e o
@@ -255,12 +282,19 @@ servidor TCP usa **TLS com mTLS** (veja [Segurança](#segurança)):
 
 | Serviço | Endereço | O que é |
 |---|---|---|
-| `gateway` | http://localhost:8080 | Angel Signature (painel, assinatura e verificação) |
+| `gateway` | http://localhost:8081 (interno) e http://localhost:8080 (público) | Painel com login; páginas de assinatura e verificação |
 | `mailpit` | http://localhost:8025 | Caixa de entrada local: **todo e-mail fica aqui, nada sai para a internet** |
 | `sica-tcp` | `localhost:5050` | Servidor TCP do SiCA |
 
-**2. Entrar no painel:** abra http://localhost:8080 e informe a chave de administrador,
-que é o valor de `ADMIN_KEY` no seu `.env` (sem `.env`, a chave é `admin-local`).
+**2. Entrar no painel:** abra http://localhost:8081 e entre com o usuário `admin`
+(ou `ADMIN_USER` do `.env`) e a senha:
+
+- se o `.env` tiver `ADMIN_PASSWORD`, é ela;
+- senão, uma senha aleatória é gerada na primeira subida e aparece **uma única vez** no log:
+  `docker compose logs gateway | grep "Primeiro acesso"`.
+
+A senha só é usada para criar o primeiro usuário; o banco guarda apenas o hash. Para
+começar do zero, `docker compose down -v` apaga o banco junto com os outros dados.
 
 **3. Testar o envio de e-mail:** na aba **Assinaturas**, crie um documento com um
 signatário (pode ser um e-mail inventado, como `fulano@exemplo.com`) e clique em
@@ -326,8 +360,9 @@ A pasta `certs/` está no `.gitignore` e **nunca deve ser versionada**.
 
 ```bash
 cp .env.example .env
-# edite o .env: ADMIN_KEY e as senhas do passo 2 (SIGNING_CERT_PASSWORD,
-# SICA_TLS_KEYSTORE_PASSWORD e SICA_CLIENT_KEYSTORE_PASSWORD)
+# edite o .env: ADMIN_PASSWORD (mín. 12 caracteres), JWT_SECRET (openssl rand -hex 32)
+# e as senhas do passo 2 (SIGNING_CERT_PASSWORD, SICA_TLS_KEYSTORE_PASSWORD e
+# SICA_CLIENT_KEYSTORE_PASSWORD)
 ```
 
 O `.env` está no `.gitignore` e **nunca deve ser versionado**. As variáveis são lidas
@@ -351,8 +386,9 @@ mvn exec:java -Dexec.mainClass=sica.server.Servidor -Dexec.args="5050"
 
 # terminal 2: gateway web (painel + assinatura)
 source .env
-mvn exec:java -Dexec.mainClass=sica.web.GatewayWeb -Dexec.args="8080 localhost 5050"
-# [Gateway] Interface web em http://localhost:8080
+mvn exec:java -Dexec.mainClass=sica.web.GatewayWeb -Dexec.args="8080 localhost 5050 8081"
+# [Gateway] Painel interno em http://localhost:8081
+# [Gateway] Paginas publicas (assinatura e /verify) em http://localhost:8080
 ```
 
 Não feche os terminais: fechar desliga o servidor (e o navegador passa a mostrar
@@ -371,22 +407,26 @@ Vale para as duas opções. O caminho mais simples é o **painel web** (aba Assi
 Pela API, o equivalente é:
 
 ```bash
+# Entra e guarda o cookie de sessão (JWT) em sessao.txt
+curl -c sessao.txt --data-urlencode "login=$ADMIN_USER" \
+     --data-urlencode "senha=$ADMIN_PASSWORD" http://localhost:8081/auth/login
+
 # Cria o envelope com o PDF
-curl -H "X-Admin-Key: $ADMIN_KEY" \
+curl -b sessao.txt \
      -F "titulo=Contrato de Prestação de Serviços" \
      -F "arquivo=@contrato.pdf" \
-     http://localhost:8080/envelopes
+     http://localhost:8081/envelopes
 # -> {"id":"<ID>", "sha256Original":"...", "status":"DRAFT", ...}
 
 # Adiciona um signatário (coordenadas em pontos do PDF, origem no canto inferior esquerdo)
-curl -H "X-Admin-Key: $ADMIN_KEY" \
+curl -b sessao.txt \
      -d "nome=Fulano de Tal" -d "email=fulano@exemplo.com" \
      -d pagina=1 -d x=72 -d y=100 -d largura=200 -d altura=60 \
-     http://localhost:8080/envelopes/<ID>/signers
+     http://localhost:8081/envelopes/<ID>/signers
 
 # Envia os convites
-curl -H "X-Admin-Key: $ADMIN_KEY" -X POST \
-     http://localhost:8080/envelopes/<ID>/send
+curl -b sessao.txt -X POST \
+     http://localhost:8081/envelopes/<ID>/send
 ```
 
 Abra o link de assinatura (`http://localhost:8080/assinar/<token>`), que está no e-mail do
@@ -394,8 +434,11 @@ Mailpit (http://localhost:8025) ou, com `EMAIL_PROVIDER=console`, no terminal do
 Assine e, ao final, baixe o PDF selado:
 
 ```bash
-curl -H "X-Admin-Key: $ADMIN_KEY" -o final.pdf \
-     http://localhost:8080/envelopes/<ID>/download
+curl -b sessao.txt -o final.pdf \
+     http://localhost:8081/envelopes/<ID>/download
+
+# Encerra a sessão (o token deixa de valer na hora) e apaga o arquivo
+curl -b sessao.txt -X POST http://localhost:8081/auth/logout && rm sessao.txt
 ```
 
 ### Verificar o documento final
@@ -427,7 +470,11 @@ retornam `400`; arquivos acima do limite retornam `413`.
 
 | Variável | Padrão | Descrição |
 |---|---|---|
-| `ADMIN_KEY` | — | **Obrigatória** para ativar o módulo. Chave das rotas do emissor (`X-Admin-Key`) |
+| `ADMIN_USER` | `admin` | Login do primeiro administrador (criado só se o banco não tiver usuários) |
+| `ADMIN_PASSWORD` | — | Senha inicial desse administrador (mín. 12 caracteres). Sem ela, uma aleatória é gerada e mostrada uma vez no log |
+| `JWT_SECRET` | — | Segredo HS256 das sessões (mín. 32 bytes). Sem ele, um aleatório por execução (as sessões caem ao reiniciar) |
+| `SESSAO_MINUTOS` | `30` | Validade da sessão do emissor (máximo 720) |
+| `PAINEL_ENDERECO` | `127.0.0.1` | Endereço do servidor interno (painel). Use o IP da rede interna para acesso de outros computadores |
 | `HTTPS_KEYSTORE_PATH` | — | Certificado TLS do servidor (`.p12`), **só em produção**. Sem ele o servidor usa HTTP (padrão local) |
 | `HTTPS_KEYSTORE_PASSWORD` | — | Senha do certificado TLS |
 | `SIGNING_CERT_PATH` | — | Arquivo `.p12`/`.pfx` do certificado. Sem ele, a finalização fica desativada |
@@ -458,7 +505,15 @@ retornam `400`; arquivos acima do limite retornam `413`.
 
 ## API
 
-### Emissor (cabeçalho `X-Admin-Key`)
+### Login do emissor (servidor interno)
+
+| Método | Rota | Descrição |
+|---|---|---|
+| POST | `/auth/login` | Formulário `login` e `senha`; grava o JWT no cookie `angel_sessao` (`HttpOnly`, `SameSite=Strict`) |
+| POST | `/auth/logout` | Revoga a sessão e apaga o cookie |
+| GET | `/auth/me` | Usuário da sessão atual (401 sem sessão) |
+
+### Emissor (servidor interno, exige sessão)
 
 | Método | Rota | Descrição |
 |---|---|---|
@@ -471,7 +526,7 @@ retornam `400`; arquivos acima do limite retornam `413`.
 | GET | `/envelopes/{id}/download` | Baixa o PDF final selado |
 | GET | `/envelopes/{id}/audit` | Trilha de auditoria (JSON) |
 
-### Compartilhamento SiCA (cabeçalho `X-Admin-Key`)
+### Compartilhamento SiCA (servidor interno, exige sessão)
 
 | Método | Rota | Descrição |
 |---|---|---|
@@ -479,15 +534,16 @@ retornam `400`; arquivos acima do limite retornam `413`.
 | POST | `/api/upload` | Envia um arquivo (multipart) |
 | GET | `/api/download?nome=...` | Baixa um arquivo |
 
-### Páginas públicas
+### Páginas
 
-| Método | Rota | Descrição |
-|---|---|---|
-| GET | `/` | Painel do emissor (pede a chave na entrada) |
-| GET | `/termos` | Termos de Privacidade e Uso |
-| GET | `/verify` | Página pública de verificação de documentos |
+| Método | Rota | Servidor | Descrição |
+|---|---|---|---|
+| GET | `/` | interno | Painel do emissor (pede usuário e senha) |
+| GET | `/` | público | Redireciona para `/verify` |
+| GET | `/termos` | ambos | Termos de Privacidade e Uso |
+| GET | `/verify` | ambos | Página pública de verificação de documentos |
 
-### Signatário (o token do link é a credencial)
+### Signatário (servidor público; o token do link é a credencial)
 
 | Método | Rota | Descrição |
 |---|---|---|
@@ -499,7 +555,7 @@ retornam `400`; arquivos acima do limite retornam `413`.
 | POST | `/sign/{token}/decline` | Recusa com `motivo` |
 | GET | `/sign/{token}/final` | PDF final, após a conclusão |
 
-### Verificação pública (sem `X-Admin-Key`)
+### Verificação pública (sem login)
 
 | Método | Rota | Descrição |
 |---|---|---|
@@ -574,7 +630,29 @@ Erros seguem o formato `{"erro": "mensagem"}`, com códigos HTTP 400, 401, 404,
   `cliente.p12` e a senha entra, então proteja o arquivo. Não há revogação individual (para
   cortar um cliente, troque a AC). Mantenha a porta 5050 em rede interna e **não a exponha à
   internet**.
-- Comparação da chave de administrador em tempo constante.
+- **Login do emissor com JWT** (rede interna):
+  - senha guardada só como hash **PBKDF2-HMAC-SHA256** (600 mil iterações, sal aleatório),
+    mínimo de 12 caracteres;
+  - **JWT HS256** (biblioteca Nimbus JOSE+JWT) com validade curta (30 min), emissor,
+    `jti` e algoritmo fixos; `alg=none`, assinatura inválida, conteúdo alterado e token
+    expirado são recusados;
+  - o token fica num cookie **`HttpOnly`** (o JavaScript não o lê, então um XSS não o
+    rouba), **`SameSite=Strict`** e `Secure` quando há HTTPS;
+  - **CSRF**: além do `SameSite`, requisições que alteram dados vindas de outra origem
+    (`Origin`/`Sec-Fetch-Site`) são recusadas;
+  - **logout real**: o `jti` é revogado no banco até o token expirar; conta desativada
+    perde a sessão na próxima requisição;
+  - **força bruta**: 10 tentativas por minuto por IP (429) e bloqueio da conta por
+    15 minutos após 5 falhas seguidas; mensagem única ("usuário ou senha inválidos")
+    e tempo de resposta igual para usuário inexistente;
+  - **auditoria**: `auth_events` (login, falha, bloqueio, logout) é somente inserção, e
+    cada evento de envelope registra o **usuário** que o causou.
+- **Separação público × interno:** a porta pública (8080) só tem as rotas do signatário,
+  `/verify` e os termos; o painel e as rotas do emissor existem apenas na porta interna
+  (8081), que por padrão escuta só em `127.0.0.1`.
+- **Em produção:** publique **só a porta 8080**, atrás de um proxy com HTTPS. A 8081 fica na
+  rede da empresa (ou VPN) e também deve usar HTTPS (`HTTPS_KEYSTORE_PATH`), porque a senha e
+  o cookie de sessão trafegam por ela; com HTTPS o cookie recebe `Secure` automaticamente.
 
 ---
 
@@ -594,7 +672,10 @@ erros ou testes ignorados, incluindo:
 - adulteração de 1 byte e conteúdo acrescentado depois do selo (detectados);
 - TSA fora do ar (a assinatura não se perde e a finalização pode ser repetida);
 - fluxo HTTP completo com certificado `.p12` e uma TSA RFC 3161 local;
-- listagem de envelopes e proteção das rotas pela chave de administrador;
+- listagem de envelopes e proteção das rotas pela sessão do emissor;
+- login: hash de senha, JWT (expirado, adulterado, `alg=none`, outro segredo), cookie
+  `HttpOnly`/`SameSite`, logout com revogação, bloqueio após 5 falhas, limite por IP,
+  origem cruzada recusada e porta pública sem rotas internas;
 - verificação de PDF final válido, original não selado, PDF adulterado,
   carimbo obrigatório ou opcional e respostas da API HTTP pública.
 
@@ -622,6 +703,7 @@ angel-signature/
 ├── docs/
 │   ├── PLANO-ASSINATURA.md              # plano e decisões de implementação
 │   ├── AMBIENTE-E-ARQUITETURA.md        # variáveis de ambiente e padrão de arquitetura
+│   ├── ESTADO-ATUAL.md                  # como o projeto está hoje × escopo (entrevista e plano)
 │   └── interface-web.png
 ├── src/main/java/sica/
 │   ├── assinatura/                      # módulo de assinatura eletrônica
@@ -661,11 +743,12 @@ angel-signature/
 | 5. Verificação pública (`GET`/`POST /verify`) e página de consulta | ✅ Implementada — 18 testes novos |
 | TLS no canal TCP do SiCA (cliente de linha de comando, gateway e servidor) | ✅ Concluída |
 | mTLS no canal TCP (servidor exige certificado do cliente) | ✅ Concluída |
+| Login do emissor com JWT e separação das portas pública e interna | ✅ Concluída |
 | 6. Expiração e cancelamento de envelopes | ⏳ Pendente |
 
-Melhoria futura de autenticação: **vários usuários emissores com login e JWT**, no lugar da
-chave única `ADMIN_KEY`, com papéis (admin e comum) e registro de quem enviou cada documento.
-Hoje há um único funcionário na empresa, então a chave única basta.
+Melhorias futuras de autenticação: **tela para cadastrar outros usuários** (a tabela já
+tem papéis `ADMIN` e `EMISSOR`; hoje só o primeiro administrador é criado), **troca de
+senha pelo painel** e **segundo fator (TOTP)**.
 
 Ideias para o futuro: código OTP além do link, ordem de assinatura, marcação visual dos
 campos de assinatura no PDF, webhooks, exclusão/retenção de dados, OCR para PDFs
@@ -738,7 +821,7 @@ mvn exec:java -Dexec.mainClass=sica.server.Servidor -Dexec.args="5050"
 source .env
 mvn exec:java -Dexec.mainClass=sica.client.Cliente -Dexec.args="localhost 5050"
 
-# Interface web (outro terminal): http://localhost:8080 (aba Compartilhamento; pede a ADMIN_KEY)
+# Interface web (outro terminal): http://localhost:8081 (aba Compartilhamento; pede usuário e senha)
 source .env
 mvn exec:java -Dexec.mainClass=sica.web.GatewayWeb -Dexec.args="8080 localhost 5050"
 ```

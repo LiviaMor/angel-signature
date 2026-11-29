@@ -49,7 +49,7 @@ class VerificacaoApiTest {
         Path arquivoBanco = temp.resolve("api.db");
 
         Configuracao config = new Configuracao(Map.of(
-                "ADMIN_KEY", "chave-de-teste",
+                "ADMIN_PASSWORD", SessaoDeTeste.SENHA, "JWT_SECRET", SessaoDeTeste.SEGREDO,
                 "SICA_DB_PATH", arquivoBanco.toString(),
                 "SICA_STORAGE_DIR", temp.resolve("storage").toString(),
                 "MAX_PDF_BYTES", "200000",

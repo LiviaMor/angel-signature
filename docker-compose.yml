@@ -3,7 +3,8 @@
 #   docker compose up --build
 #
 # Sobe:
-#   - gateway   painel, assinatura e verificacao ... http://localhost:8080
+#   - gateway   painel interno (login) ............. http://localhost:8081
+#               paginas publicas (assinar, /verify) http://localhost:8080
 #   - mailpit   caixa de entrada dos e-mails ....... http://localhost:8025
 #   - sica-tcp  servidor TCP do SiCA ............... localhost:5050
 #   - certs     gera os certificados de TESTE na 1a vez e termina
@@ -12,7 +13,10 @@
 # entre o gateway e o sica-tcp usa TLS com mTLS (o servidor exige o certificado
 # do gateway). Nenhum e-mail sai para a internet; todos ficam presos no Mailpit.
 #
-# A chave do painel e ADMIN_KEY (do seu .env, se existir; senao "admin-local").
+# Login do painel: usuario ADMIN_USER (padrao "admin") e senha ADMIN_PASSWORD do
+# seu .env. Sem ADMIN_PASSWORD, uma senha aleatoria e gerada na 1a subida e
+# aparece uma unica vez em: docker compose logs gateway | grep "Primeiro acesso"
+# O painel (8081) e a parte interna; em producao so a 8080 vai para a internet.
 
 name: angel-signature
 
@@ -54,7 +58,7 @@ services:
   gateway:
     build: .
     image: angel-signature:local
-    command: ["sica.web.GatewayWeb", "8080", "sica-tcp", "5050"]
+    command: ["sica.web.GatewayWeb", "8080", "sica-tcp", "5050", "8081"]
     depends_on:
       certs:
         condition: service_completed_successfully
@@ -63,10 +67,17 @@ services:
       mailpit:
         condition: service_started
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8080:8080"   # publico: assinatura e /verify
+      - "127.0.0.1:8081:8081"   # interno: painel e login
     environment:
       <<: *senhas-certificados
-      ADMIN_KEY: ${ADMIN_KEY:-admin-local}
+      # Dentro do container o painel escuta em todas as interfaces; o mapeamento
+      # acima ja o limita a esta maquina (127.0.0.1).
+      PAINEL_ENDERECO: 0.0.0.0
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      # Sem JWT_SECRET, um segredo aleatorio e gerado a cada subida (sessoes caem ao reiniciar).
+      JWT_SECRET: ${JWT_SECRET:-}
       BASE_URL: http://localhost:8080
       # E-mail: servidor SMTP local (Mailpit), sem autenticacao.
       EMAIL_PROVIDER: smtp
