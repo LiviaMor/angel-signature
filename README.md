@@ -703,6 +703,7 @@ angel-signature/
 ├── docs/
 │   ├── PLANO-ASSINATURA.md              # plano e decisões de implementação
 │   ├── AMBIENTE-E-ARQUITETURA.md        # variáveis de ambiente e padrão de arquitetura
+│   ├── ESTADO-ATUAL.md                  # como o projeto está hoje × escopo (entrevista e plano)
 │   └── interface-web.png
 ├── src/main/java/sica/
 │   ├── assinatura/                      # módulo de assinatura eletrônica
