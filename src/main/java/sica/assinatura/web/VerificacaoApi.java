@@ -96,7 +96,7 @@ public final class VerificacaoApi {
         } catch (Http.MetodoNaoPermitidoException e) {
             Http.erro(ex, 405, "Metodo nao permitido.");
         } catch (Http.CorpoGrandeException e) {
-            Http.erro(ex, 413, "Requisicao maior que o limite permitido.");
+            Http.corpoGrande(ex);
         } catch (ValidacaoException e) {
             Http.erro(ex, 400, e.getMessage());
         } catch (Exception e) {
