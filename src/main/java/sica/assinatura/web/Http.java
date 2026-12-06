@@ -118,6 +118,38 @@ final class Http {
         return ua.length() > UA_MAX ? ua.substring(0, UA_MAX) : ua;
     }
 
+    /**
+     * Quanto do corpo excedente aceitamos ler (e jogar fora) antes de responder 413.
+     * Sem isso o socket fecha com dados nao lidos, o kernel envia RST e o cliente
+     * perde a resposta ("Connection reset"). Acima deste teto a conexao e cortada.
+     */
+    static final long DESCARTE_MAX = 8L * 1024 * 1024;
+
+    /**
+     * Responde 413 de forma que o cliente consiga le-lo: descarta o restante do
+     * corpo (ate {@link #DESCARTE_MAX}, num buffer pequeno, sem acumular em
+     * memoria) e pede o fechamento da conexao, que nao sera reaproveitada.
+     */
+    static void corpoGrande(HttpExchange ex) throws IOException {
+        descartarCorpo(ex.getRequestBody(), DESCARTE_MAX);
+        ex.getResponseHeaders().set("Connection", "close");
+        erro(ex, 413, "Requisicao maior que o limite permitido.");
+    }
+
+    private static void descartarCorpo(InputStream in, long max) {
+        byte[] buffer = new byte[8192];
+        long lidos = 0;
+        try {
+            int n;
+            while (lidos < max
+                    && (n = in.read(buffer, 0, (int) Math.min(buffer.length, max - lidos))) != -1) {
+                lidos += n;
+            }
+        } catch (IOException e) {
+            // Cliente desistiu ou caiu: nada a descartar, segue para a resposta.
+        }
+    }
+
     static void erro(HttpExchange ex, int codigo, String mensagem) throws IOException {
         json(ex, codigo, Json.objeto("erro", Json.texto(mensagem)));
     }

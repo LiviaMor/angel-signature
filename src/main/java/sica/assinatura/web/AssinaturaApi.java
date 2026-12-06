@@ -243,7 +243,7 @@ public final class AssinaturaApi {
         } catch (FinalizacaoException e) {
             Http.erro(ex, 503, e.getMessage());
         } catch (Http.CorpoGrandeException e) {
-            Http.erro(ex, 413, "Requisicao maior que o limite permitido.");
+            Http.corpoGrande(ex);
         } catch (Exception e) {
             System.err.println("[Assinatura] Erro interno: " + e);
             Http.erro(ex, 500, "Erro interno.");

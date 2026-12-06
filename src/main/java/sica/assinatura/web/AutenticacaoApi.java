@@ -82,7 +82,7 @@ public final class AutenticacaoApi {
         } catch (Http.MetodoNaoPermitidoException e) {
             Http.erro(ex, 405, "Metodo nao permitido.");
         } catch (Http.CorpoGrandeException e) {
-            Http.erro(ex, 413, "Requisicao maior que o limite permitido.");
+            Http.corpoGrande(ex);
         } catch (Exception e) {
             System.err.println("[Auth] Erro interno: " + e);
             Http.erro(ex, 500, "Erro interno.");

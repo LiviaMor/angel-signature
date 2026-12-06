@@ -180,7 +180,7 @@ final class SignatarioApi {
         } catch (LinkExpiradoException e) {
             Http.erro(ex, 410, e.getMessage());
         } catch (Http.CorpoGrandeException e) {
-            Http.erro(ex, 413, "Requisicao maior que o limite permitido.");
+            Http.corpoGrande(ex);
         } catch (Exception e) {
             // Nunca registrar a URL: ela contem o token.
             System.err.println("[Assinatura] Erro interno na API do signatario: " + e);
