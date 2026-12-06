@@ -27,7 +27,7 @@
     <!--
         O nucleo do SiCA (TCP, cliente CLI, gateway) usa somente a biblioteca
         padrao do JDK. As dependencias abaixo servem ao modulo de assinatura
-        eletronica (sica.assinatura), conforme docs/PLANO-ASSINATURA.md.
+        eletronica (sica.assinatura).
         Versoes fixadas (sem intervalos).
     -->
     <dependencies>

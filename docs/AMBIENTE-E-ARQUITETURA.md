@@ -1,8 +1,7 @@
 # Ambiente e arquitetura — Angel Signature
 
 > Referência técnica para quem vai configurar, operar ou evoluir o sistema.
-> Para uso e visão geral, veja o [README](../README.md); para o histórico das etapas e
-> decisões, o [PLANO-ASSINATURA.md](PLANO-ASSINATURA.md).
+> Para uso e visão geral, veja o [README](../README.md).
 
 ## Sumário
 
